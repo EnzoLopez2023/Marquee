@@ -4,10 +4,26 @@
 
 An explorer for every movie file in every Plex movie library: folders, tiers,
 genres, sizes, scores, the 4K library, and titles that no longer have a video
-file. It reads Plex directly, so it is always current.
+file. It is a **daily snapshot**, not a live view: opening the page never reads
+Plex (the Library page does that).
 
-- `GET /api/vault/library` returns the rows the page renders. `?refresh=1`
-  forces a new Plex read; otherwise a read from the last 10 minutes is reused.
+- Once a day, after `VAULT_SNAPSHOT_HOUR` (default 4) in `VAULT_TIME_ZONE`
+  (default `America/New_York`), production reads every Plex movie library,
+  records the file history, and stores the result as that day's snapshot. If a
+  library fails to load, the partial snapshot is kept and retried hourly; a
+  partial read never replaces a complete one.
+- **Snapshot now** (`POST /api/vault/snapshot`) takes it immediately and
+  replaces today's snapshot, for example after moving files.
+- `GET /api/vault/library?day=YYYY-MM-DD` returns a stored snapshot (the latest
+  by default). The page data is kept for the last 14 days; per-folder counts and
+  sizes (`vault_folder_stats`) are kept for every day.
+- **Since yesterday** compares the snapshot with the previous complete one:
+  titles and size per folder with the change, and the file events between the
+  two snapshots behind those numbers (moved Tier 2 → Nino's Favorites, added,
+  gone, deleted through Marquee). **Folder history** charts titles or size per
+  folder group, or one folder, across all daily snapshots.
+- When the snapshot tables are first created, past days are seeded from the
+  file history (the state at each day's last successful scan).
 - **Export email copy** downloads the same page as one self-contained HTML file
   with the data embedded. It opens in any browser without signing in.
 - Responses contain NAS file paths, so the routes need the same access as the
@@ -31,8 +47,8 @@ a reason. A scan that sees fewer than half the known files, or where a library
 failed to load, records what it saw but marks nothing gone, so an offline drive
 cannot wipe the trail.
 
-History snapshots run when the Vault loads, from `POST /api/history/snapshot`,
-and every 6 hours in production. `GET /api/history/events?q=` searches the trail.
+History is recorded with each Vault snapshot (daily, or **Snapshot now**;
+`POST /api/history/snapshot` does the same). `GET /api/history/events?q=` searches the trail.
 
 ## Same-movie check for duplicate deletes
 

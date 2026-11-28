@@ -223,7 +223,40 @@ td.r { text-align: right; font-variant-numeric: tabular-nums; }
 body.k4 .c-res, body.k4 .c-size, body.k4 .c-genre, body.k4 .c-audio { grid-column: span 3; }
 body:not(.k4) .c-audio { display: none; }
 
+/* ── Daily snapshot: changes since the previous day and folder history ── */
+.daily { padding-block: 22px 4px; }
+.daygrid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 14px; margin-top: 10px; }
+.tablewrap { overflow-x: auto; margin-top: 8px; }
+table.delta { min-width: 0; }
+table.delta th { position: static; cursor: default; background: none; padding: 6px 8px; }
+table.delta td { padding: 7px 8px; }
+table.delta tbody tr { cursor: pointer; }
+table.delta tbody tr:hover { background: var(--panel-2); }
+table.delta tr.same td { color: var(--muted); }
+table.delta tr.sel td { background: var(--amber-soft); }
+table.delta tfoot td { font-weight: 700; border-bottom: 0; }
+.d-up, .d-down { font-weight: 600; color: var(--fg); }
+.d-up::before { content: "▲ "; font-size: 9px; vertical-align: 1px; color: var(--s3); }
+.d-down::before { content: "▼ "; font-size: 9px; vertical-align: 1px; color: var(--s8); }
+.d-none { color: var(--muted); }
+.evlist { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 460px; overflow-y: auto; }
+.ev { display: grid; grid-template-columns: 78px 1fr; gap: 10px; align-items: baseline; padding: 7px 10px; border-radius: 10px; background: var(--panel-2); border: 1px solid transparent; cursor: pointer; text-align: left; width: 100%; }
+.ev:hover { border-color: var(--line-2); }
+.ev .k { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); white-space: nowrap; }
+.ev .k i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.ev span { min-width: 0; overflow-wrap: anywhere; }
+.ev b { font-weight: 600; }
+.ev small { display: block; color: var(--fg-2); font-size: 12px; }
+.ev em { font-style: normal; color: var(--muted); font-size: 11px; font-family: var(--mono); margin-left: 6px; }
+.c-hist { margin-top: 14px; }
+.hist-h { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: start; }
+.hist-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.hist-tools select { background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; padding: 7px 10px; max-width: 100%; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.chart .xhair { stroke: var(--fg-2); stroke-width: 1; stroke-dasharray: 3 3; }
+
 @media (max-width: 1080px) {
+  .daygrid { grid-template-columns: 1fr; }
   body.k4 .c-res, body.k4 .c-size, body.k4 .c-genre, body.k4 .c-audio { grid-column: span 6; }
   .hero .wrap { grid-template-columns: 1fr; }
   .kpis { grid-template-columns: repeat(3, 1fr); }
@@ -273,6 +306,24 @@ body:not(.k4) .c-audio { display: none; }
 
 <main>
   <div class="wrap">
+    <section class="daily" id="daily" hidden aria-label="Changes since the previous snapshot">
+      <div class="section-h"><h2 id="dailyH">Since yesterday</h2><span id="dailySub"></span></div>
+      <div class="daygrid">
+        <div class="card"><h3>Folders</h3><div class="sub" id="deltaSub">Titles and size in this snapshot, and the change from the one before · click a folder to chart it</div><div class="tablewrap"><table class="delta" id="deltaTable"></table></div></div>
+        <div class="card"><h3>What changed</h3><div class="sub" id="evSub"></div><div class="evlist" id="evList"></div></div>
+      </div>
+      <div class="card c-hist">
+        <div class="hist-h">
+          <div><h3 id="histH">Folder history</h3><div class="sub" id="histSub"></div></div>
+          <div class="hist-tools">
+            <div class="seg" role="group" aria-label="Measure"><button type="button" id="histTitles" aria-pressed="true">Titles</button><button type="button" id="histSize" aria-pressed="false">Size</button></div>
+            <label for="histFolder" class="sr">Folder</label><select id="histFolder"></select>
+          </div>
+        </div>
+        <div class="chart" id="chHist"></div><div class="legend" id="lgHist"></div>
+      </div>
+    </section>
+
     <section class="filters" aria-label="Filters">
       <div class="chips" id="folderChips"></div>
       <div class="row">
@@ -343,10 +394,10 @@ const GROUPS = [
   { id: 'kids', name: 'Kids', c: '--s6', folders: ['_Kids Movies'] },
   { id: 'hw', name: 'Halloween', c: '--s7', folders: ['_Halloween'] },
   { id: 'trash', name: 'Trash', c: '--s8', folders: ['__Tier Trash'] },
-  { id: 'k4', name: 'Only in 4K', c: '--muted', folders: ['4K only'] },
+  { id: 'k4', name: 'Only in 4K', c: '--muted', folders: ['4K only', '4K'] },
 ];
 const FOLDER_LABEL = { "_Nino's Favorites": "Nino's Favorites", '__Tier1': 'Tier 1', '__Tier2': 'Tier 2', '__Tier3': 'Tier 3', '__Tier Trash': 'Trash',
-  '_Kids Movies': 'Kids', '_Halloween': 'Halloween', '_Christmas': 'Christmas', '_MCU': 'MCU', '_StarWars': 'Star Wars', '_New Releases': 'New Releases', '__Main': '__Main', '4K only': 'Only in 4K' };
+  '_Kids Movies': 'Kids', '_Halloween': 'Halloween', '_Christmas': 'Christmas', '_MCU': 'MCU', '_StarWars': 'Star Wars', '_New Releases': 'New Releases', '__Main': '__Main', '4K only': 'Only in 4K', '4K': '4K library' };
 const TIER_INFO = [
   { f: "_Nino's Favorites", h: 'Favorites', p: "Nino's hand-picked core: action thrillers, military, sci-fi action, kaiju, crime classics. Untouched by the sort." },
   { f: '__Tier1', h: 'Tier 1', p: 'Sure things. Dead-center in the taste profile, plus franchise runs already started in Favorites.' },
@@ -828,6 +879,107 @@ const dataReady = embedded('d-movies')
   : Promise.all([getJson('library.json'), getJson('library-4k.json').catch(() => [])]);
 if (embedded('d-movies')) document.querySelector('.miss-note').innerHTML = 'Movies Plex had that no longer have a video file in any library: deleted through Marquee duplicates or gone from disk. Grouped by the folder they were last in. <b>4K</b> means a copy exists in P:\\4K.';
 if (META.generatedAt) $('heroEyebrow').dataset.generated = new Date(META.generatedAt).toLocaleString();
+// ── Daily snapshot: changes and folder history ──
+const CHANGES = embedded('d-changes'), SERIES = embedded('d-series') || [];
+const fmtDay = (d, long) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, long ? { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' } : { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const signed = (v, f = fmtN) => v > 0 ? `<span class="d-up num">+${f(v)}</span>` : v < 0 ? `<span class="d-down num">−${f(-v)}</span>` : '<span class="d-none">—</span>';
+const folderOrder = list => [...FOLDERS.filter(f => list.includes(f)), ...list.filter(f => !FOLDERS.includes(f) && f !== '4K').sort(), ...(list.includes('4K') ? ['4K'] : [])];
+const EV = { moved: ['Moved', '--s1'], added: ['Added', '--s3'], gone: ['Gone', '--s8'], deleted: ['Deleted', '--s8'] };
+let histMetric = 'titles', histFolder = '';
+function renderDaily() {
+  if (!CHANGES) return;
+  $('daily').hidden = false;
+  const prev = CHANGES.since, day = META.day;
+  $('dailyH').textContent = prev ? `Since ${fmtDay(prev, true)}` : 'First snapshot';
+  const ev = CHANGES.events || [], count = k => ev.filter(e => e.kind === k).length;
+  $('dailySub').textContent = prev
+    ? `${day ? fmtDay(day, true) : 'This snapshot'} compared with ${fmtDay(prev, true)} · ${fmtN(count('moved'))} moved · ${fmtN(count('added'))} added · ${fmtN(count('gone') + count('deleted'))} gone`
+    : 'Changes show up here from the next daily snapshot on.';
+  const rows = folderOrder(CHANGES.folders.map(r => r.f)).map(f => CHANGES.folders.find(r => r.f === f)).filter(r => r.titles || r.dTitles || r.dBytes);
+  const tot = rows.filter(r => r.f !== '4K').reduce((a, r) => ({ titles: a.titles + r.titles, bytes: a.bytes + r.bytes, dTitles: a.dTitles + r.dTitles, dBytes: a.dBytes + r.dBytes }), { titles: 0, bytes: 0, dTitles: 0, dBytes: 0 });
+  const delta = (v, f) => prev ? signed(v, f) : '<span class="d-none">—</span>';
+  $('deltaTable').innerHTML = `<thead><tr><th>Folder</th><th class="r">Titles</th><th class="r">Change</th><th class="r">Size</th><th class="r">Change</th></tr></thead><tbody>${
+    rows.map(r => `<tr data-f="${esc(r.f)}" tabindex="0" class="${r.dTitles || r.dBytes ? '' : 'same'} ${histFolder === r.f ? 'sel' : ''}">
+      <td><span class="pill"><i style="background:${colorOf(groupOf[r.f])}"></i>${esc(labelOf(r.f))}</span></td>
+      <td class="r num">${fmtN(r.titles)}</td><td class="r">${delta(r.dTitles)}</td>
+      <td class="r num">${fmtGB(r.bytes)}</td><td class="r">${delta(r.dBytes, fmtGB)}</td></tr>`).join('')
+  }</tbody><tfoot><tr><td>All except 4K</td><td class="r num">${fmtN(tot.titles)}</td><td class="r">${delta(tot.dTitles)}</td><td class="r num">${fmtGB(tot.bytes)}</td><td class="r">${delta(tot.dBytes, fmtGB)}</td></tr></tfoot>`;
+  $('deltaTable').querySelectorAll('tbody tr').forEach(tr => {
+    const pick = () => { histFolder = histFolder === tr.dataset.f ? '' : tr.dataset.f; renderDaily(); };
+    tr.addEventListener('click', pick); tr.addEventListener('keydown', e => { if (e.key === 'Enter') pick(); });
+  });
+  $('evSub').textContent = prev ? (ev.length ? `${fmtN(ev.length)} changes in the file history between the two snapshots · click one to find it` : 'No files were added, moved or removed.') : 'Nothing to compare yet.';
+  const where = e => {
+    if (e.kind === 'moved') return e.from === e.to ? `renamed inside ${labelOf(e.to)}` : `${labelOf(e.from)} → ${labelOf(e.to)}`;
+    if (e.kind === 'added') return `into ${labelOf(e.to)}`;
+    return `from ${labelOf(e.from)} · ${e.kind === 'deleted' ? 'deleted through Marquee' : 'no longer in Plex'}`;
+  };
+  $('evList').innerHTML = ev.map(e => `<button type="button" class="ev" data-t="${esc(e.t)}"><span class="k"><i style="background:var(${EV[e.kind][1]})"></i>${EV[e.kind][0]}</span><span><b>${esc(e.t)}</b><em>${e.y ?? ''}</em><small>${esc(where(e))} · ${fmtGB(e.bytes)}${e.files > 1 ? ` · ${e.files} files` : ''}</small></span></button>`).join('');
+  $('evList').querySelectorAll('.ev').forEach(b => b.addEventListener('click', () => {
+    if (MODE !== 'movies') setMode('movies');
+    resetState(false); state.q = b.dataset.t.toLowerCase(); $('q').value = b.dataset.t; apply();
+    document.querySelector('.tablebox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  renderHist();
+}
+function renderHist() {
+  const sel = $('histFolder'), latest = SERIES.length ? SERIES[SERIES.length - 1].folders : {};
+  const folders = folderOrder(Object.keys(latest));
+  sel.innerHTML = `<option value="">All folder groups</option>` + folders.map(f => `<option value="${esc(f)}">${esc(labelOf(f))}</option>`).join('');
+  if (!folders.includes(histFolder)) histFolder = '';
+  sel.value = histFolder;
+  $('histTitles').setAttribute('aria-pressed', histMetric === 'titles'); $('histSize').setAttribute('aria-pressed', histMetric === 'size');
+  const box = $('chHist'); box.textContent = ''; hideTip();
+  // One folder's size moves by a few GB a day, so its axis shows whole GB rather than rounded TB.
+  const idx = histMetric === 'titles' ? 0 : 2, fmt = histMetric === 'titles' ? fmtN : histFolder ? (b => `${fmtN(b / GiB)} GB`) : fmtGB;
+  const series = histFolder
+    ? [{ name: labelOf(histFolder), c: colorOf(groupOf[histFolder]), v: SERIES.map(p => p.folders[histFolder]?.[idx] ?? 0) }]
+    : GROUPS.map((g, gi) => ({ gi, name: g.name, c: colorOf(gi), v: SERIES.map(p => Object.entries(p.folders).reduce((a, [f, x]) => a + (f !== '4K' && (groupOf[f] ?? 4) === gi ? x[idx] : 0), 0)) }))
+      .filter(s => s.v.some(Boolean));
+  $('histH').textContent = histFolder ? `${labelOf(histFolder)} over time` : 'Folder history';
+  $('histSub').textContent = `${histMetric === 'titles' ? 'Titles' : 'Size on disk'} in each daily snapshot · ${fmtN(SERIES.length)} day${SERIES.length === 1 ? '' : 's'} so far${SERIES.length < 2 ? ' · the lines grow one point per day' : ''}`;
+  $('lgHist').innerHTML = series.length > 1 ? series.map(s => `<span><i style="background:${s.c}"></i>${esc(s.name)}</span>`).join('') : '';
+  if (!SERIES.length || !series.length) { box.innerHTML = '<div class="empty">No history yet.</div>'; return; }
+  const W = 960, H = 280, pl = 64, pr = 16, pt = 14, pb = 26, cw = W - pl - pr, ch = H - pt - pb;
+  const ts = SERIES.map(p => Date.parse(`${p.day}T12:00:00Z`)), t0 = ts[0], t1 = ts[ts.length - 1];
+  const sx = t => t1 === t0 ? pl + cw / 2 : pl + cw * (t - t0) / (t1 - t0);
+  const all = series.flatMap(s => s.v);
+  let lo = 0, hi = niceMax(Math.max(1, ...all));
+  if (histFolder) {
+    const mn = Math.min(...all), mx = Math.max(...all), pad = Math.max((mx - mn) * 0.25, histMetric === 'titles' ? 2 : GiB * 2);
+    lo = Math.max(0, mn - pad); hi = mx + pad;
+  }
+  const sy = v => pt + ch - ch * (v - lo) / (hi - lo || 1);
+  const s = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': $('histH').textContent });
+  for (let k = 0; k <= 4; k++) {
+    const v = lo + (hi - lo) * k / 4, y = sy(v);
+    s.append(svgEl('line', { x1: pl, x2: W - pr, y1: y, y2: y, class: k ? 'gridl' : 'base' }));
+    const t = svgEl('text', { x: pl - 8, y: y + 4, 'text-anchor': 'end' }); t.textContent = fmt(v); s.append(t);
+  }
+  const step = Math.max(1, Math.ceil(SERIES.length / 7));
+  SERIES.forEach((p, i) => { if (i % step && i !== SERIES.length - 1) return; const t = svgEl('text', { x: sx(ts[i]), y: H - 6, 'text-anchor': 'middle' }); t.textContent = fmtDay(p.day); s.append(t); });
+  const dots = SERIES.length <= 45;
+  series.forEach(se => {
+    if (se.v.length > 1) s.append(svgEl('path', { d: se.v.map((v, i) => `${i ? 'L' : 'M'}${sx(ts[i]).toFixed(1)},${sy(v).toFixed(1)}`).join(''), fill: 'none', stroke: se.c, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    if (dots) se.v.forEach((v, i) => s.append(svgEl('circle', { cx: sx(ts[i]), cy: sy(v), r: 4, fill: se.c, stroke: 'var(--panel)', 'stroke-width': 2 })));
+  });
+  const xh = svgEl('line', { y1: pt, y2: pt + ch, class: 'xhair', visibility: 'hidden' }); s.append(xh);
+  const hit = svgEl('rect', { x: pl - 10, y: pt, width: cw + 20, height: ch, fill: 'transparent', tabindex: 0 }); s.append(hit);
+  const at = ev => { const r = s.getBoundingClientRect(), x = (ev.clientX - r.left) * W / r.width; let best = 0; ts.forEach((t, i) => { if (Math.abs(sx(t) - x) < Math.abs(sx(ts[best]) - x)) best = i; }); return best; };
+  const show = (ev, i) => {
+    xh.setAttribute('x1', sx(ts[i])); xh.setAttribute('x2', sx(ts[i])); xh.setAttribute('visibility', 'visible');
+    showTip(ev, `<b>${fmtDay(SERIES[i].day, true)}</b>${series.map(se => `<div class="r"><span><i class="k" style="background:${se.c}"></i>${esc(se.name)}</span><span class="num">${fmt(se.v[i])}${i ? ` (${se.v[i] - se.v[i - 1] >= 0 ? '+' : '−'}${fmt(Math.abs(se.v[i] - se.v[i - 1]))})` : ''}</span></div>`).join('')}`);
+  };
+  hit.addEventListener('pointermove', ev => show(ev, at(ev)));
+  hit.addEventListener('pointerleave', () => { xh.setAttribute('visibility', 'hidden'); hideTip(); });
+  hit.addEventListener('focus', ev => show(ev, SERIES.length - 1));
+  hit.addEventListener('blur', () => { xh.setAttribute('visibility', 'hidden'); hideTip(); });
+  box.append(s);
+}
+$('histTitles').addEventListener('click', () => { histMetric = 'titles'; renderHist(); });
+$('histSize').addEventListener('click', () => { histMetric = 'size'; renderHist(); });
+$('histFolder').addEventListener('change', e => { histFolder = e.target.value; renderDaily(); });
+
 dataReady.then(([mv, k4]) => {
   LIB.movies = prep(mv); LIB.k4 = prep(k4);
   // Cross-reference: prefer the copy that holds a video, and Favorites/tiers over Trash.
@@ -838,7 +990,7 @@ dataReady.then(([mv, k4]) => {
   LIB.k4.forEach(d => { const m = byKey[d._key]; d.also = m ? m.f : null; d.fx = d.also || '4K only'; });
   $('cntMovies').textContent = fmtN(LIB.movies.length); $('cnt4k').textContent = fmtN(LIB.k4.length);
   $('lib4k').hidden = !LIB.k4.length;
-  buildMissing(); renderMissing();
+  buildMissing(); renderMissing(); renderDaily();
   bindControls(); setMode(location.hash === '#4k' && LIB.k4.length ? 'k4' : 'movies', false);
 }).catch(err => { $('heroLine').textContent = `The library data did not load (${err.message}).`; });
 })();

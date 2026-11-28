@@ -3,8 +3,9 @@ import type Database from 'better-sqlite3'
 import * as initial from './migrations/001_initial.js'
 import * as featurePermissions from './migrations/002_feature_permissions.js'
 import * as mediaHistory from './migrations/003_media_history.js'
+import * as vaultSnapshots from './migrations/004_vault_snapshots.js'
 
-const migrations = [initial, featurePermissions, mediaHistory]
+const migrations = [initial, featurePermissions, mediaHistory, vaultSnapshots]
 export const SCHEMA_VERSION = migrations.at(-1)!.version
 
 const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex')

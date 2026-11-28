@@ -4,12 +4,24 @@ import { plexJson } from '../clients/plex.js'
 import { canonicalPlexId } from '../domain/media/plexId.js'
 import { createMediaHistory } from '../domain/history/mediaHistory.js'
 import { collectPlexFiles, splitLibraryPath, type PlexFileRecord } from '../domain/history/plexFiles.js'
+import { createVaultSnapshots, localParts } from '../domain/history/vaultSnapshots.js'
 
-// The Vault: every movie file in every Plex movie library, plus the file history trail.
-// Responses contain NAS file paths, so app.ts gates these routes like the duplicates scan.
+// The Vault: a daily snapshot of every movie file in every Plex movie library, plus the
+// file history trail. Opening the page never reads Plex; the scheduler (or "Snapshot now")
+// does, once per local day. Responses contain NAS file paths, so app.ts gates these
+// routes like the duplicates scan.
 
-const SNAPSHOT_MIN_INTERVAL_MS = 10 * 60_000
-export const SCHEDULED_SNAPSHOT_INTERVAL_MS = 6 * 60 * 60_000
+/** How often the scheduler checks whether today's snapshot is due. */
+export const SNAPSHOT_CHECK_INTERVAL_MS = 15 * 60_000
+const INCOMPLETE_RETRY_MS = 60 * 60_000
+
+const validTimeZone = (value: string | undefined) => {
+  if (!value) return null
+  try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return value } catch { return null }
+}
+export const VAULT_TIME_ZONE = validTimeZone(process.env.VAULT_TIME_ZONE) ?? 'America/New_York'
+const hourEnv = Number(process.env.VAULT_SNAPSHOT_HOUR)
+export const VAULT_SNAPSHOT_HOUR = Number.isInteger(hourEnv) && hourEnv >= 0 && hourEnv <= 23 ? hourEnv : 4
 
 async function loadPlexMovieSections() {
   const sections = await plexJson<any>('/library/sections')
@@ -82,6 +94,7 @@ export function buildVaultRows(files: PlexFileRecord[], trails: Map<string, any[
       ach: main.audioChannels,
       path: main.filePath,
       lib: main.libraryTitles,
+      tk: main.titleKey,
       trail: (trails.get(main.titleKey) || []).slice(0, 25),
     }
     if (main.root.toLowerCase() === '4k') k4.push(row)
@@ -90,33 +103,30 @@ export function buildVaultRows(files: PlexFileRecord[], trails: Map<string, any[
   return { movies, k4 }
 }
 
-export function createVaultRouter(db: Database.Database) {
+export function createVaultRouter(db: Database.Database, options: { timeZone?: string; snapshotHour?: number } = {}) {
   const router = Router()
   const history = createMediaHistory(db)
-  type ScanResult = { at: number; files: PlexFileRecord[]; complete: boolean; failed: string[]; snapshot: any }
-  let inFlight: Promise<ScanResult> | null = null
-  let cached: ScanResult | null = null
+  const timeZone = options.timeZone ?? VAULT_TIME_ZONE
+  const snapshotHour = options.snapshotHour ?? VAULT_SNAPSHOT_HOUR
+  const snapshots = createVaultSnapshots(db, { timeZone })
+  try {
+    const seeded = snapshots.backfillFromHistory()
+    if (seeded) console.log(`Vault: seeded ${seeded} past day(s) of folder history from the file trail`)
+  } catch (error) {
+    console.error('Vault history backfill failed:', error)
+  }
+  let inFlight: Promise<{ day: string; stored: boolean }> | null = null
+  let lastAttemptAt = 0
 
-  const scan = (force = false) => {
-    if (!force && cached && Date.now() - cached.at < SNAPSHOT_MIN_INTERVAL_MS) return Promise.resolve(cached)
+  /** Read every Plex movie library once, record the file history, and store it as today's snapshot. */
+  const takeSnapshot = (source: 'scheduled' | 'manual', takenAt?: number) => {
     if (inFlight) return inFlight
+    lastAttemptAt = Date.now()
     inFlight = (async () => {
       const { files, complete, failed } = await loadPlexMovieSections()
-      const snapshot = history.recordSnapshot(files, { complete })
-      cached = { at: Date.now(), files, complete, failed, snapshot }
-      return cached
-    })().finally(() => { inFlight = null })
-    return inFlight
-  }
-
-  router.get('/api/vault/library', async (req, res) => {
-    try {
-      const result = await scan(req.query.refresh === '1')
-      const titleKeys = [...new Set(result.files.map((file) => file.titleKey))]
-      const missing = history.missingTitles()
-      const trails = history.trailsFor([...titleKeys, ...missing.map((row) => row.title_key)])
-      const { movies, k4 } = buildVaultRows(result.files, trails)
-      const missingRows = missing.map((row) => {
+      const run = history.recordSnapshot(files, { complete })
+      const { movies, k4 } = buildVaultRows(files, new Map())
+      const missing = history.missingTitles().map((row) => {
         const last = row.last || {}
         const folder = String(last.top_folder || (last.file_path ? splitLibraryPath(String(last.file_path)).topFolder : ''))
         return {
@@ -128,24 +138,80 @@ export function createVaultRouter(db: Database.Database) {
           mod: new Date(row.last_ts).toISOString().slice(0, 10),
           path: last.file_path || null,
           gone: { at: row.last_ts, event: last.event || null },
-          trail: (trails.get(row.title_key) || []).slice(0, 25),
+          tk: row.title_key,
         }
       })
+      return snapshots.save({
+        takenAt: takenAt ?? Date.now(), source, complete, failedLibraries: failed, historyRunId: run.runId,
+        payload: { movies, k4, missing },
+      })
+    })().finally(() => { inFlight = null })
+    return inFlight
+  }
+
+  /** Scheduler tick: take today's snapshot once the snapshot hour has passed, retrying an incomplete one hourly. */
+  const snapshotIfDue = (at?: number) => {
+    const now = at ?? Date.now()
+    const { day, hour } = localParts(now, timeZone)
+    if (hour < snapshotHour) return null
+    const existing = snapshots.days().find((row) => row.day === day)
+    if (existing?.complete && existing.source !== 'backfill') return null
+    if (existing && now - lastAttemptAt < INCOMPLETE_RETRY_MS) return null
+    return takeSnapshot('scheduled', at)
+  }
+
+  const withTrails = (rows: any[], trails: Map<string, any[]>) =>
+    rows.map(({ tk, ...row }) => ({ ...row, trail: (trails.get(tk) || []).slice(0, 25) }))
+
+  router.get('/api/vault/library', (req, res) => {
+    try {
+      const days = snapshots.days()
+      const requested = typeof req.query.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.day) ? req.query.day : null
+      const day = requested && days.some((row) => row.day === requested && row.hasPayload) ? requested : snapshots.latestDay()
+      const base = {
+        timeZone, snapshotHour, generatedAt: Date.now(),
+        days: days.filter((row) => row.hasPayload).map(({ day, takenAt, source, complete }) => ({ day, takenAt, source, complete })),
+        series: snapshots.series(),
+      }
+      if (!day) {
+        res.json({ ...base, empty: true, taking: !!inFlight })
+        return
+      }
+      const snapshot = snapshots.get(day)!
+      const payload = snapshot.payload!
+      const titleKeys = [...payload.movies, ...payload.k4, ...payload.missing].map((row) => row.tk).filter(Boolean)
+      const trails = history.trailsFor([...new Set(titleKeys)])
       res.json({
-        generatedAt: Date.now(),
-        scannedAt: result.at,
-        complete: result.complete,
-        failedLibraries: result.failed,
-        snapshot: result.snapshot,
-        movies,
-        k4,
-        missing: missingRows,
+        ...base,
+        empty: false,
+        taking: !!inFlight,
+        day,
+        scannedAt: snapshot.takenAt,
+        source: snapshot.source,
+        complete: snapshot.complete,
+        failedLibraries: snapshot.failedLibraries,
+        changes: snapshots.changes(day),
+        movies: withTrails(payload.movies, trails),
+        k4: withTrails(payload.k4, trails),
+        missing: withTrails(payload.missing, trails),
       })
     } catch (error) {
       console.error('Vault library failed:', error)
-      res.status(502).json({ error: 'Failed to build the Vault from Plex' })
+      res.status(500).json({ error: 'Failed to load the Vault snapshot' })
     }
   })
+
+  const snapshotNow = async (_req: any, res: any) => {
+    try {
+      const result = await takeSnapshot('manual')
+      res.json({ ...result, lastRun: history.lastRun() || null })
+    } catch (error) {
+      console.error('Vault snapshot failed:', error)
+      res.status(502).json({ error: 'Failed to read the Plex libraries for a snapshot' })
+    }
+  }
+  router.post('/api/vault/snapshot', snapshotNow)
+  router.post('/api/history/snapshot', snapshotNow)
 
   router.get('/api/history/events', (req, res) => {
     const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500)
@@ -154,15 +220,5 @@ export function createVaultRouter(db: Database.Database) {
     res.json({ ...history.events(limit, offset, search), lastRun: history.lastRun() || null })
   })
 
-  router.post('/api/history/snapshot', async (_req, res) => {
-    try {
-      const result = await scan(true)
-      res.json({ scannedAt: result.at, complete: result.complete, snapshot: result.snapshot })
-    } catch (error) {
-      console.error('History snapshot failed:', error)
-      res.status(502).json({ error: 'Failed to record a history snapshot from Plex' })
-    }
-  })
-
-  return { router, scan, history }
+  return { router, takeSnapshot, snapshotIfDue, history, snapshots }
 }

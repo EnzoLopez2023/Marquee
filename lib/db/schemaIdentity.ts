@@ -3,6 +3,7 @@ import Database from 'better-sqlite3'
 import * as initial from './migrations/001_initial.js'
 import * as featurePermissions from './migrations/002_feature_permissions.js'
 import * as mediaHistory from './migrations/003_media_history.js'
+import * as vaultSnapshots from './migrations/004_vault_snapshots.js'
 
 export interface SchemaObjectIdentity {
   type: 'table' | 'index' | 'trigger'
@@ -32,6 +33,7 @@ const expectedDatabase = new Database(':memory:')
 expectedDatabase.exec(initial.sql)
 expectedDatabase.exec(featurePermissions.sql)
 expectedDatabase.exec(mediaHistory.sql)
+expectedDatabase.exec(vaultSnapshots.sql)
 export const EXPECTED_SCHEMA_OBJECTS = schemaObjectManifest(expectedDatabase)
 expectedDatabase.close()
 

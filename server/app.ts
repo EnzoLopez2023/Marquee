@@ -14,7 +14,7 @@ import plexRoutes from './routes/plex.js'
 import { createPlexDuplicatesRouter } from './routes/plexDuplicates.js'
 import { createSonarrRouter } from './routes/sonarr.js'
 import tautulliRoutes from './routes/tautulli.js'
-import { createVaultRouter, SCHEDULED_SNAPSHOT_INTERVAL_MS } from './routes/vault.js'
+import { createVaultRouter, SNAPSHOT_CHECK_INTERVAL_MS } from './routes/vault.js'
 import { config } from './config.js'
 import { plexTlsMode } from './domain/media/plexTls.js'
 
@@ -108,13 +108,13 @@ export function createApp(handle: DatabaseHandle) {
   }, () => vault.history.backfillMarqueeDeletes()))
   app.use(vault.router)
   if (process.env.NODE_ENV === 'production') {
-    // Keep the file history current even when nobody opens the Vault.
+    // One Vault snapshot per day (after VAULT_SNAPSHOT_HOUR in VAULT_TIME_ZONE); opening the page never reads Plex.
     const snapshot = () => {
       try { handle.assertInstanceLease() } catch { return }
-      vault.scan(true).catch((error) => console.error('Scheduled history snapshot failed:', error))
+      vault.snapshotIfDue()?.catch((error) => console.error('Scheduled Vault snapshot failed:', error))
     }
     setTimeout(snapshot, 2 * 60_000).unref()
-    setInterval(snapshot, SCHEDULED_SNAPSHOT_INTERVAL_MS).unref()
+    setInterval(snapshot, SNAPSHOT_CHECK_INTERVAL_MS).unref()
   }
   app.use(playlistCreatorRoutes)
   app.use(createAuditRouter(repositories))
