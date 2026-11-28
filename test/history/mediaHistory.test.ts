@@ -102,7 +102,33 @@ describe('media history', () => {
   })
 })
 
+describe('missing titles', () => {
+  it('lists a movie deleted from Movies even when a 4K copy remains, in the folder from the delete log', () => {
+    const { db, history } = setup()
+    db.prepare(`
+      INSERT INTO plex_action_log (correlation_id, ts, action, status, title, year, file_path, file_size)
+      VALUES ('c-2', 1748200000000, 'delete', 'success', 'Solo: A Star Wars Story', 2018,
+              '\\\\?\\P:\\Movies\\_StarWars\\Solo (2018)\\solo.mkv', 4000)
+    `).run()
+    history.recordSnapshot(filesFrom(item('9', 'Solo: A Star Wars Story', 2018, 'P:\\4K\\Solo (2018) (2160p)\\solo.mkv', 50_000)), { now: 5 })
+    const missing = history.missingTitles()
+    expect(missing.map((row: any) => row.title)).toEqual(['Solo: A Star Wars Story'])
+    expect(missing[0].last.top_folder).toBe('_StarWars')
+  })
+
+  it('does not list a movie that has only ever been in 4K', () => {
+    const { history } = setup()
+    history.recordSnapshot(filesFrom(item('1', 'King Kong', 2005, 'P:\\4K\\King Kong (2005)\\kk.mkv', 80_000)), { now: 1 })
+    expect(history.missingTitles()).toEqual([])
+  })
+})
+
 describe('vault rows', () => {
+  it('drops the country prefix Plex puts on non-US ratings', () => {
+    const plexItem = { ...item('1', 'Locke', 2013, 'P:\\Movies\\__Tier2\\Locke (2013)\\l.mkv', 5_000), contentRating: 'gb/15' }
+    expect(buildVaultRows(filesFrom(plexItem), new Map()).movies[0].m).toBe('15')
+  })
+
   it('puts P:\\4K files in the 4K list and keeps the real path', () => {
     const files = filesFrom(
       item('1', 'Dune', 2021, 'P:\\4K\\Dune (2021) (2160p)\\Dune.mkv', 50_000),

@@ -284,7 +284,7 @@ body:not(.k4) .c-audio { display: none; }
         <div class="field"><label for="fS1">Min GB</label><input id="fS1" type="number" min="0" step="0.5" placeholder="0"></div>
         <div class="field"><label for="fS2">Max GB</label><input id="fS2" type="number" min="0" step="0.5" placeholder="∞"></div>
         <div class="field"><label for="fScore">Min score <span id="scoreOut" class="num">0.0</span></label><input id="fScore" type="range" min="0" max="9" step="0.5" value="0"></div>
-        <label class="toggle"><input id="fShell" type="checkbox"> <span id="fShellLbl">Only empty shells</span></label>
+        <label class="toggle"><input id="fShell" type="checkbox"> <span id="fShellLbl">Only titles missing video</span></label>
         <button class="reset" id="resetBtn" type="button">Reset filters</button>
       </div>
     </section>
@@ -356,13 +356,17 @@ const TIER_INFO = [
 ];
 const FOLDERS = ["_Nino's Favorites", '__Tier1', '__Tier2', '__Tier3', '__Tier Trash', '_Kids Movies', '_Halloween', '_Christmas', '_MCU', '_StarWars', '_New Releases', '__Main', '4K only'];
 const groupOf = {}; GROUPS.forEach((g, i) => g.folders.forEach(f => groupOf[f] = i));
-const colorOf = gi => `var(${GROUPS[gi].c})`;
+// Folders outside the known list (drive-root libraries, old folders of deleted titles) share the Collections colour.
+const colorOf = gi => `var(${(GROUPS[gi] || GROUPS[4]).c})`;
+const labelOf = f => FOLDER_LABEL[f] || String(f || 'Unknown').replace(/^_+/, '');
 const GiB = 1073741824;
 const fmtGB = b => { const g = b / GiB; return g >= 1000 ? (g / 1024).toFixed(2) + ' TB' : g >= 10 ? g.toFixed(0) + ' GB' : g.toFixed(1) + ' GB'; };
 const fmtN = n => Math.round(n).toLocaleString();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
 const HDR_LABEL = { dolbyvision: 'Dolby Vision', hdr10: 'HDR10', hdr10plus: 'HDR10+', hlg: 'HLG', '': 'SDR' };
+// Marquee builds rows from Plex's library listing, which carries no HDR details.
+const hdrKnown = () => LIB.k4.some(d => d.hdr !== undefined);
 const hdrOf = d => d.hdr === undefined ? 'Not reported' : (HDR_LABEL[(d.hdr || '').toLowerCase()] ?? d.hdr);
 const AUDIO_LABEL = { atmos: 'Dolby Atmos', truehd: 'Dolby TrueHD', dts_x: 'DTS:X', dtshd_ma: 'DTS-HD MA', dts: 'DTS', eac3: 'Dolby Digital+', ac3: 'Dolby Digital', aac: 'AAC', flac: 'FLAC', opus: 'Opus', '': 'Unknown' };
 const audioOf = d => AUDIO_LABEL[(d.ac || '').toLowerCase()] ?? d.ac;
@@ -428,7 +432,7 @@ function sortView() {
   const k = sortK, dir = sortDir;
   VIEW.sort((a, b) => {
     let x = a[k], y = b[k];
-    if (k === 'f') { x = FOLDER_LABEL[a.fx]; y = FOLDER_LABEL[b.fx]; }
+    if (k === 'f') { x = labelOf(a.fx); y = labelOf(b.fx); }
     if (k === 'g') { x = a.g[0] || ''; y = b.g[0] || ''; }
     if (k === 'r') { x = resOf(a); y = resOf(b); }
     if (x == null || x === '') return 1; if (y == null || y === '') return -1;
@@ -450,7 +454,8 @@ function setMode(m, push = true) {
     const both = DATA.filter(d => d.also).length;
     $('heroEyebrow').textContent = '\\\\DS1821\\Plex\\4K · UHD library snapshot';
     $('heroH1').innerHTML = 'The <span>4K</span> shelf';
-    hs[2].textContent = fmtN(DATA.filter(d => (d.hdr || '').toLowerCase() === 'dolbyvision' || (d.hdr || '').toLowerCase() === 'hdr10').length); $('heroThird').textContent = 'HDR titles';
+    if (hdrKnown()) { hs[2].textContent = fmtN(DATA.filter(d => (d.hdr || '').toLowerCase() === 'dolbyvision' || (d.hdr || '').toLowerCase() === 'hdr10').length); $('heroThird').textContent = 'HDR titles'; }
+    else { hs[2].textContent = fmtN(DATA.filter(d => !d.also).length); $('heroThird').textContent = 'Only in 4K'; }
     $('heroLine').textContent = `${fmtN(DATA.length)} UHD titles from ${Math.min(...yrs)} to ${Math.max(...yrs)}. ${fmtN(both)} also have a copy in P:\\Movies and ${fmtN(DATA.length - both)} live only here. Chips and colors show which Movies folder holds the matching copy.`;
     $('hFolder').textContent = '4K storage by matching Movies folder'; $('sFolder').textContent = 'Where the HD copy of each 4K title lives · click to isolate';
     $('sDecade').textContent = 'Stacked by matching Movies folder';
@@ -466,7 +471,7 @@ function setMode(m, push = true) {
     $('hFolder').textContent = 'Storage by folder'; $('sFolder').textContent = 'Terabytes on disk · click a bar to isolate that folder';
     $('sDecade').textContent = 'Stacked by folder group';
     $('hRes').textContent = 'Resolution mix'; $('sRes').textContent = 'Share of titles in each folder group';
-    $('fResLbl').textContent = 'Resolution'; $('fShellLbl').textContent = 'Only empty shells';
+    $('fResLbl').textContent = 'Resolution'; $('fShellLbl').textContent = 'Only titles missing video';
     $('guideSub').textContent = 'How __Main was sorted for Nino · click a tier to show only it';
     $('thFolder').textContent = 'Folder'; $('thRes').textContent = 'Res';
   }
@@ -481,7 +486,7 @@ function renderChips() {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'chip';
     b.setAttribute('aria-pressed', state.folders.size === 0 || state.folders.has(f) ? 'true' : 'false');
     const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = colorOf(groupOf[f]);
-    const t = document.createElement('span'); t.textContent = FOLDER_LABEL[f];
+    const t = document.createElement('span'); t.textContent = labelOf(f);
     const c = document.createElement('span'); c.className = 'ct'; c.textContent = fmtN(counts[f]);
     b.append(dot, t, c);
     b.addEventListener('click', ev => {
@@ -551,9 +556,11 @@ function renderKpis() {
   ];
   if (MODE === 'k4') {
     const dv = VIEW.filter(d => (d.hdr || '').toLowerCase() === 'dolbyvision').length, hdr = VIEW.filter(d => d.hdr).length, both = VIEW.filter(d => d.also).length;
-    tiles.push(['HDR', fmtN(hdr), `${fmtN(dv)} Dolby Vision · ${fmtN(both)} also in Movies`]);
+    tiles.push(hdrKnown() ? ['HDR', fmtN(hdr), `${fmtN(dv)} Dolby Vision · ${fmtN(both)} also in Movies`]
+      : ['Also in Movies', fmtN(both), `${fmtN(VIEW.length - both)} only in 4K · HDR not listed by Plex`]);
   } else {
-    tiles.push(['Empty shells', fmtN(VIEW.filter(d => d.vc === 0).length), `${fmtN(VIEW.filter(d => d.k4).length)} have a 4K copy`]);
+    const gone = VIEW.filter(d => d.vc === 0);
+    tiles.push(['Missing video', fmtN(gone.length), `${fmtN(gone.filter(d => d.k4).length)} of them have a 4K copy`]);
   }
   $('kpis').innerHTML = tiles.map(([k, v, s]) => `<div class="kpi"><small>${k}</small><b class="num">${esc(v)}</b><span>${esc(s)}</span></div>`).join('');
 }
@@ -570,9 +577,9 @@ function chartFolder() {
   const s = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': $('hFolder').textContent });
   rows.forEach((r, i) => {
     const y = i * (bh + gap) + 2;
-    const t = svgEl('text', { x: lw - 10, y: y + bh / 2 + 4, 'text-anchor': 'end', class: 'lbl' }); t.textContent = FOLDER_LABEL[r.f]; s.append(t);
+    const t = svgEl('text', { x: lw - 10, y: y + bh / 2 + 4, 'text-anchor': 'end', class: 'lbl' }); t.textContent = labelOf(r.f); s.append(t);
     const p = svgEl('path', { d: roundedRight(lw, y, Math.max(2, sx(r.b)), bh, 4), fill: colorOf(groupOf[r.f]), class: 'mark', tabindex: 0 });
-    bindTip(p, () => `<b>${fmtGB(r.b)}</b><div class="r"><span>${esc(FOLDER_LABEL[r.f])}</span><span>${fmtN(r.n)} titles</span></div>`);
+    bindTip(p, () => `<b>${fmtGB(r.b)}</b><div class="r"><span>${esc(labelOf(r.f))}</span><span>${fmtN(r.n)} titles</span></div>`);
     p.addEventListener('click', () => { state.folders.clear(); state.folders.add(r.f); apply(); });
     s.append(p);
     const v = svgEl('text', { x: lw + sx(r.b) + 8, y: y + bh / 2 + 4, class: 'val' }); v.textContent = fmtGB(r.b); s.append(v);
@@ -614,10 +621,10 @@ function chartDecade() {
 function chartRes() {
   const box = $('chRes'); box.textContent = '';
   const k4 = MODE === 'k4';
-  const RES = k4 ? ['Dolby Vision', 'HDR10+', 'HDR10', 'SDR'] : ['2160p', '1080p', '720p', '480p', 'Unknown'];
-  const RC = k4 ? { 'Dolby Vision': 'var(--amber)', 'HDR10+': 'color-mix(in srgb, var(--amber) 55%, var(--panel))', 'HDR10': 'var(--s1)', 'SDR': 'var(--line-2)' }
+  const RES = k4 ? ['Dolby Vision', 'HDR10+', 'HDR10', 'SDR', 'Not reported'] : ['2160p', '1080p', '720p', '480p', 'Unknown'];
+  const RC = k4 ? { 'Dolby Vision': 'var(--amber)', 'HDR10+': 'color-mix(in srgb, var(--amber) 55%, var(--panel))', 'HDR10': 'var(--s1)', 'SDR': 'var(--line-2)', 'Not reported': 'var(--muted)' }
     : { '2160p': 'var(--amber)', '1080p': 'var(--s1)', '720p': 'color-mix(in srgb, var(--s1) 55%, var(--panel))', '480p': 'color-mix(in srgb, var(--s1) 28%, var(--panel))', 'Unknown': 'var(--line-2)' };
-  const norm = d => { const r = resOf(d); return k4 ? (RES.includes(r) ? r : 'HDR10') : (r === '1080i' ? '1080p' : RES.includes(r) ? r : 'Unknown'); };
+  const norm = d => { const r = resOf(d); return k4 ? (RES.includes(r) ? r : 'Not reported') : (r === '1080i' ? '1080p' : RES.includes(r) ? r : 'Unknown'); };
   const agg = GROUPS.map(() => Object.fromEntries(RES.map(r => [r, 0])));
   VIEW.forEach(d => { agg[groupOf[d.fx] ?? 4][norm(d)]++; });
   const rows = GROUPS.map((g, gi) => ({ gi, a: agg[gi], n: RES.reduce((s, r) => s + agg[gi][r], 0) })).filter(r => r.n);
@@ -690,7 +697,7 @@ function renderGuide() {
     const on = state.folders.size === 1 && state.folders.has(t.f);
     const meta = MODE === 'k4'
       ? `${fmtN(a.k4)} of ${fmtN(a.n)} titles have a 4K copy (${a.n ? (100 * a.k4 / a.n).toFixed(0) : 0}%)`
-      : `${fmtN(a.n)} titles · ${fmtGB(a.b)} · avg score ${avg}${a.sh ? ` · ${fmtN(a.sh)} shells` : ''}`;
+      : `${fmtN(a.n)} titles · ${fmtGB(a.b)} · avg score ${avg}${a.sh ? ` · ${fmtN(a.sh)} missing video` : ''}`;
     return `<button type="button" class="tier" data-f="${esc(t.f)}" style="--c:${colorOf(groupOf[t.f])}" aria-pressed="${on}"><h4>${t.h}</h4><p>${t.p}</p><div class="meta num">${meta}</div></button>`;
   }).join('');
   document.querySelectorAll('.tier').forEach(b => b.addEventListener('click', () => {
@@ -710,7 +717,7 @@ function renderTable() {
     return `<tr data-i="${d._i}" tabindex="0">
       <td class="t"><b>${esc(d.t)}</b>${!k4 && d.k4 ? '<span class="badge4k">4K</span>' : ''}${d.vc ? '' : ' <span class="warn">· no video</span>'}<small>${esc(d.n)}</small></td>
       <td class="num">${d.y ?? '—'}</td>
-      <td><span class="pill"><i style="background:${colorOf(gi)}"></i>${esc(FOLDER_LABEL[d.fx])}</span></td>
+      <td><span class="pill"><i style="background:${colorOf(gi)}"></i>${esc(labelOf(d.fx))}</span></td>
       <td class="r"><span class="sizebar" style="width:${Math.max(2, 46 * d.b / maxB)}px"></span>${fmtGB(d.b)}</td>
       <td>${resCell}</td>
       <td>${esc(d.m || '—')}</td>
@@ -735,18 +742,18 @@ function openDrawer(d) {
     return `<li class="ev-${esc(e.event)}"><b>${esc(EVENT_LABEL[e.event] || e.event)}</b> <span class="num">${new Date(e.ts).toLocaleDateString()}</span>${
       e.previous_path ? `<small>from ${esc(e.previous_path)}</small>` : ''}<small>${esc(e.file_path)}</small>${extra}</li>`; }).join('')}</ol>` : '';
   const stars = d.s ? '★'.repeat(Math.round(d.s / 2)) + '☆'.repeat(5 - Math.round(d.s / 2)) : '';
-  const twin = k4 ? (d.also ? `HD copy in ${FOLDER_LABEL[d.also]}` : 'Only in the 4K library') : (d.k4 ? 'Also in the 4K library' : 'No 4K copy');
+  const twin = k4 ? (d.also ? `HD copy in ${labelOf(d.also)}` : 'Only in the 4K library') : (d.k4 ? 'Also in the 4K library' : 'No 4K copy');
   const video = [d.vc2, d.w && d.h ? `${d.w}×${d.h}` : '', d.vbr].filter(Boolean).join(' · ');
   const audio = [d.ac ? audioOf(d) : '', d.ach ? `${d.ach} ch` : ''].filter(Boolean).join(' · ');
   $('dBody').innerHTML = `
-    <div class="eyebrow">${esc(k4 ? '4K · ' + hdrOf(d) : FOLDER_LABEL[d.f])}${d.y ? ' · ' + d.y : ''}</div>
+    <div class="eyebrow">${esc(k4 ? '4K · ' + hdrOf(d) : labelOf(d.f))}${d.y ? ' · ' + d.y : ''}</div>
     <h2>${esc(d.t)}</h2>
     ${d.tl ? `<div class="tag">${esc(d.tl)}</div>` : ''}
     ${d.s ? `<div style="margin-top:10px"><span class="stars">${stars}</span> <b class="num">${d.s}</b> <span style="color:var(--muted)">/ 10</span></div>` : ''}
     ${d.p ? `<p class="plot">${esc(d.p)}</p>` : '<p class="plot" style="color:var(--muted)">No plot summary in the Plex metadata for this title.</p>'}
     <div class="genres">${d.g.map(g => `<span class="pill">${esc(g)}</span>`).join('')}</div>
     <div class="facts">
-      <div><small>${k4 ? 'Matching copy' : 'Folder'}</small><span><span class="pill"><i style="background:${colorOf(gi)}"></i>${esc(FOLDER_LABEL[d.fx])}</span></span></div>
+      <div><small>${k4 ? 'Matching copy' : 'Folder'}</small><span><span class="pill"><i style="background:${colorOf(gi)}"></i>${esc(labelOf(d.fx))}</span></span></div>
       <div><small>Size on disk</small><span class="num">${fmtGB(d.b)}</span></div>
       <div><small>${k4 ? 'HDR' : 'Resolution'}</small><span>${esc(k4 ? hdrOf(d) : (d.r || 'Unknown'))}</span></div>
       <div><small>4K status</small><span>${esc(twin)}</span></div>
@@ -756,7 +763,7 @@ function openDrawer(d) {
       <div><small>Runtime</small><span class="num">${d.rt ? `${Math.floor(d.rt / 60)}h ${d.rt % 60}m` : '—'}</span></div>
       <div><small>Director</small><span>${esc(d.d || '—')}</span></div>
       <div><small>Studio</small><span>${esc(d.st || '—')}</span></div>
-      <div><small>Video files</small><span class="num">${d.vc}${d.x ? ' · .' + esc(d.x) : ''}${d.vc ? '' : ' <span class="warn">(empty shell)</span>'}</span></div>
+      <div><small>Video files</small><span class="num">${d.vc}${d.x ? ' · .' + esc(d.x) : ''}${d.vc ? '' : ` <span class="warn">(${d.gone ? (d.gone.event === 'deleted' ? 'deleted through Marquee' : 'no longer in Plex') : 'empty folder'})</span>`}</span></div>
       <div><small>Last changed</small><span class="num">${esc(d.mod)}</span></div>
     </div>
     <div class="path"><span id="pathTxt">${esc(path)}</span><button type="button" id="copyBtn">Copy</button></div>
@@ -790,8 +797,8 @@ function renderMissing() {
   const list = MISSING.filter(m => missMode === 'lib' ? !m.trashOnly : m.trashOnly);
   const groups = {};
   list.forEach(m => (missMode === 'lib' ? m.lib : ['__Tier Trash']).forEach(f => (groups[f] ||= []).push(m)));
-  const order = FOLDERS.filter(f => groups[f]);
-  $('missGrid').innerHTML = order.length ? order.map(f => `<div class="missgroup"><h4><i style="background:${colorOf(groupOf[f])}"></i>${esc(FOLDER_LABEL[f])} · ${groups[f].length}</h4>${
+  const order = [...FOLDERS.filter(f => groups[f]), ...Object.keys(groups).filter(f => !FOLDERS.includes(f)).sort()];
+  $('missGrid').innerHTML = order.length ? order.map(f => `<div class="missgroup"><h4><i style="background:${colorOf(groupOf[f])}"></i>${esc(labelOf(f))} · ${groups[f].length}</h4>${
     groups[f].map(m => `<button type="button" class="missitem" data-t="${esc(m.t)}"><span>${esc(m.t)}<small>${m.y ?? ''}</small></span>${m.k4 ? '<em>4K</em>' : ''}</button>`).join('')}</div>`).join('')
     : '<div class="empty">Every title in this view has a video file.</div>';
   $('missGrid').querySelectorAll('.missitem').forEach(b => b.addEventListener('click', () => {
@@ -819,6 +826,7 @@ const META = embedded('d-meta') || {};
 const dataReady = embedded('d-movies')
   ? Promise.resolve([[...embedded('d-movies'), ...(embedded('d-missing') || [])], embedded('d-4k') || []])
   : Promise.all([getJson('library.json'), getJson('library-4k.json').catch(() => [])]);
+if (embedded('d-movies')) document.querySelector('.miss-note').innerHTML = 'Movies Plex had that no longer have a video file in any library: deleted through Marquee duplicates or gone from disk. Grouped by the folder they were last in. <b>4K</b> means a copy exists in P:\\4K.';
 if (META.generatedAt) $('heroEyebrow').dataset.generated = new Date(META.generatedAt).toLocaleString();
 dataReady.then(([mv, k4]) => {
   LIB.movies = prep(mv); LIB.k4 = prep(k4);

@@ -3,7 +3,7 @@ import { Router } from 'express'
 import { plexJson } from '../clients/plex.js'
 import { canonicalPlexId } from '../domain/media/plexId.js'
 import { createMediaHistory } from '../domain/history/mediaHistory.js'
-import { collectPlexFiles, type PlexFileRecord } from '../domain/history/plexFiles.js'
+import { collectPlexFiles, splitLibraryPath, type PlexFileRecord } from '../domain/history/plexFiles.js'
 
 // The Vault: every movie file in every Plex movie library, plus the file history trail.
 // Responses contain NAS file paths, so app.ts gates these routes like the duplicates scan.
@@ -15,20 +15,20 @@ async function loadPlexMovieSections() {
   const sections = await plexJson<any>('/library/sections')
   const movieSections: any[] = (sections.MediaContainer?.Directory || [])
     .filter((section: any) => section.type === 'movie')
-  let complete = true
+  const failed: string[] = []
   const results = await Promise.all(movieSections.map(async (section) => {
     const sectionId = canonicalPlexId(String(section.key))
-    if (!sectionId) { complete = false; return { section, metadata: [] as any[] } }
+    if (!sectionId) { failed.push(String(section.title || section.key)); return { section, metadata: [] as any[] } }
     try {
       const data = await plexJson<any>(`/library/sections/${sectionId}/all?includeGuids=1`)
       return { section, metadata: (data.MediaContainer?.Metadata || []) as any[] }
     } catch (error) {
       console.error(`Vault scan of Plex section ${section.key} failed:`, error)
-      complete = false
+      failed.push(String(section.title || section.key))
       return { section, metadata: [] as any[] }
     }
   }))
-  return { files: collectPlexFiles(results), complete }
+  return { files: collectPlexFiles(results), complete: failed.length === 0, failed: failed.sort() }
 }
 
 const resolutionLabel = (value: string | null) => {
@@ -60,7 +60,7 @@ export function buildVaultRows(files: PlexFileRecord[], trails: Map<string, any[
       t: main.title,
       y: main.year,
       r: resolutionLabel(main.resolution),
-      m: main.contentRating || '',
+      m: (main.contentRating || '').replace(/^[a-z]{2}\//i, ''), // Plex prefixes non-US ratings: gb/15
       b: bytes,
       vb: bytes,
       fc: copies.length,
@@ -93,7 +93,7 @@ export function buildVaultRows(files: PlexFileRecord[], trails: Map<string, any[
 export function createVaultRouter(db: Database.Database) {
   const router = Router()
   const history = createMediaHistory(db)
-  type ScanResult = { at: number; files: PlexFileRecord[]; complete: boolean; snapshot: any }
+  type ScanResult = { at: number; files: PlexFileRecord[]; complete: boolean; failed: string[]; snapshot: any }
   let inFlight: Promise<ScanResult> | null = null
   let cached: ScanResult | null = null
 
@@ -101,9 +101,9 @@ export function createVaultRouter(db: Database.Database) {
     if (!force && cached && Date.now() - cached.at < SNAPSHOT_MIN_INTERVAL_MS) return Promise.resolve(cached)
     if (inFlight) return inFlight
     inFlight = (async () => {
-      const { files, complete } = await loadPlexMovieSections()
+      const { files, complete, failed } = await loadPlexMovieSections()
       const snapshot = history.recordSnapshot(files, { complete })
-      cached = { at: Date.now(), files, complete, snapshot }
+      cached = { at: Date.now(), files, complete, failed, snapshot }
       return cached
     })().finally(() => { inFlight = null })
     return inFlight
@@ -118,10 +118,10 @@ export function createVaultRouter(db: Database.Database) {
       const { movies, k4 } = buildVaultRows(result.files, trails)
       const missingRows = missing.map((row) => {
         const last = row.last || {}
-        const folder = String(last.top_folder || '')
+        const folder = String(last.top_folder || (last.file_path ? splitLibraryPath(String(last.file_path)).topFolder : ''))
         return {
           f: folder || 'Unknown',
-          n: last.file_path ? String(last.file_path).split(/[\\/]+/).slice(-2, -1)[0] || row.title : row.title,
+          n: last.file_path ? splitLibraryPath(String(last.file_path)).folderName || row.title : row.title,
           t: row.title,
           y: row.year,
           r: '', m: '', b: 0, vb: 0, fc: 0, vc: 0, x: '', g: [], p: '', s: null, rt: null, st: '', d: '', tl: '',
@@ -135,6 +135,7 @@ export function createVaultRouter(db: Database.Database) {
         generatedAt: Date.now(),
         scannedAt: result.at,
         complete: result.complete,
+        failedLibraries: result.failed,
         snapshot: result.snapshot,
         movies,
         k4,

@@ -10,6 +10,7 @@ interface VaultData {
   generatedAt: number;
   scannedAt: number;
   complete: boolean;
+  failedLibraries?: string[];
   snapshot: { status: string; added: number; moved: number; removed: number; returned: number; note: string | null } | null;
   movies: unknown[];
   k4: unknown[];
@@ -97,7 +98,10 @@ export default function VaultPage() {
       </Button>
     </Stack>
     {data && !data.complete && <Alert severity="warning" sx={{ mx: { xs: 1.5, md: 3 }, mb: 1 }}>
-      Some Plex libraries did not load. Files in them were not marked as gone.
+      {data.failedLibraries?.length
+        ? `Plex did not return ${data.failedLibraries.length === 1 ? 'the library' : 'these libraries'}: ${data.failedLibraries.join(', ')}. `
+        : 'Some Plex libraries did not load. '}
+      Their files are left out of this view and were not marked as gone.
     </Alert>}
     {snapshot?.note && data?.complete && <Alert severity="info" sx={{ mx: { xs: 1.5, md: 3 }, mb: 1 }}>{snapshot.note}</Alert>}
     {error && <Alert severity="error" sx={{ mx: { xs: 1.5, md: 3 }, mb: 1 }}>{error}</Alert>}
@@ -111,6 +115,7 @@ export default function VaultPage() {
         title="The Vault"
         srcDoc={documentHtml}
         sandbox="allow-scripts allow-popups"
+        allow="clipboard-write"
         sx={{ border: 0, width: '100%', height: '100%', display: 'block', opacity: loading ? 0.6 : 1 }}
       />}
     </Box>

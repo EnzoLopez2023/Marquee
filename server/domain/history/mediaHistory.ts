@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import { pathKeyOf, titleKeyOf, type PlexFileRecord } from './plexFiles.js'
+import { pathKeyOf, splitLibraryPath, titleKeyOf, type PlexFileRecord } from './plexFiles.js'
 
 export interface SnapshotOptions {
   now?: number
@@ -123,7 +123,7 @@ export function createMediaHistory(db: Database.Database) {
         year: row.year,
         guid: row.movie_guid,
         title_key: titleKeyOf(row.title, row.year),
-        top_folder: known?.top_folder ?? null,
+        top_folder: known?.top_folder ?? splitLibraryPath(String(row.file_path)).topFolder ?? null,
         file_size: row.file_size,
         correlation_id: row.correlation_id,
         detail: JSON.stringify({ keptFilePath: row.kept_file_path, deletedBy: row.user_email }),
@@ -225,17 +225,21 @@ export function createMediaHistory(db: Database.Database) {
   }
 
   /** Titles that once had a file and have none in Plex now. */
+  // The 4K library is not shared with remote users, so a 4K copy does not count as having the movie:
+  // a title is missing when it once had a non-4K file and has none now. The Vault marks its 4K copy.
+  const NOT_4K = `(top_folder IS NULL OR lower(top_folder) <> '4k')`
   function missingTitles() {
     const presentKeys = new Set((db.prepare(`
-      SELECT DISTINCT title_key FROM media_files WHERE status = 'present' AND title_key IS NOT NULL
+      SELECT DISTINCT title_key FROM media_files
+      WHERE status = 'present' AND title_key IS NOT NULL AND ${NOT_4K}
     `).all() as any[]).map((row) => row.title_key))
     const candidates = db.prepare(`
       SELECT title_key, title, year, MAX(ts) AS last_ts FROM media_file_events
-      WHERE title_key IS NOT NULL GROUP BY title_key
+      WHERE title_key IS NOT NULL AND ${NOT_4K} GROUP BY title_key
     `).all() as any[]
     const lastPath = db.prepare(`
       SELECT file_path, top_folder, event, ts FROM media_file_events
-      WHERE title_key = ? ORDER BY ts DESC, id DESC LIMIT 1
+      WHERE title_key = ? AND ${NOT_4K} ORDER BY ts DESC, id DESC LIMIT 1
     `)
     return candidates
       .filter((row) => !presentKeys.has(row.title_key))
