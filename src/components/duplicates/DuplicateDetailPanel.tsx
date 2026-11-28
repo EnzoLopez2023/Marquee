@@ -59,11 +59,24 @@ export default function DuplicateDetailPanel({
             <ManualIcon sx={{ fontSize: 18, color: C.amber, mt: 0.2, flexShrink: 0 }} />
             <Box>
               <Typography sx={{ fontSize: '0.82rem', color: C.amber, fontWeight: 600 }}>
-                Manual review required
+                {group.identityWarnings?.length ? 'These may be different movies' : 'Manual review required'}
               </Typography>
-              <Typography sx={{ fontSize: '0.78rem', color: C.muted, mt: 0.2 }}>
-                These copies are too similar to confidently recommend one for deletion (quality scores within 5% of each other). Inspect both files manually below. You can override and pick a delete-target on a card if you're sure.
-              </Typography>
+              {group.identityWarnings?.length ? (
+                <>
+                  <Typography sx={{ fontSize: '0.78rem', color: C.muted, mt: 0.2 }}>
+                    Plex lists these files under one movie, but their names or running times disagree. Marquee will refuse to delete either one until the match is fixed in Plex.
+                  </Typography>
+                  {group.identityWarnings.map((warning) => (
+                    <Typography key={warning} sx={{ fontSize: '0.74rem', color: C.ink, mt: 0.4, fontFamily: '"JetBrains Mono", monospace', overflowWrap: 'anywhere' }}>
+                      {warning}
+                    </Typography>
+                  ))}
+                </>
+              ) : (
+                <Typography sx={{ fontSize: '0.78rem', color: C.muted, mt: 0.2 }}>
+                  These copies are too similar to confidently recommend one for deletion (quality scores within 5% of each other). Inspect both files manually below. You can override and pick a delete-target on a card if you're sure.
+                </Typography>
+              )}
             </Box>
           </Box>
         )}

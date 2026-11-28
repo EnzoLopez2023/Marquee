@@ -1,4 +1,5 @@
 import { scoreCopy } from './qualityScore.js'
+import { assessSameMovie } from './sameMovie.js'
 
 export const normalizeTitle = (value: unknown) => String(value || '').trim().toLowerCase()
 export const normalizePath = (value: unknown) => String(value || '').trim().toLowerCase()
@@ -79,6 +80,7 @@ function copyRecord(entry: FileEntry) {
     qualityReasons: quality.reasons,
     isKeeper: false,
     isDeleteTarget: false,
+    identityMismatch: false,
   }
 }
 
@@ -137,6 +139,7 @@ export function groupDuplicates(sectionResults: Array<{ section: any; metadata: 
         guid: metadata.guid || null,
         resolution,
         is3D: copy.is3D,
+        identityWarnings: [] as string[],
         copies: [],
       })
     }
@@ -161,9 +164,22 @@ export function groupDuplicates(sectionResults: Array<{ section: any; metadata: 
     group.copies.sort((left: any, right: any) => right.qualityScore - left.qualityScore)
     const top = group.copies[0]
     const second = group.copies[1]
-    const manualReviewRequired = (
+    // Plex can file two different movies under one match. Compare what the files say.
+    const identityWarnings: string[] = []
+    for (const copy of group.copies.slice(1)) {
+      const check = assessSameMovie(
+        { filePath: top.filePath, durationMs: top.duration },
+        { filePath: copy.filePath, durationMs: copy.duration },
+      )
+      if (check.verdict === 'mismatch') {
+        copy.identityMismatch = true
+        identityWarnings.push(...check.reasons.map((reason) => `${reason} - ${copy.filePath}`))
+      }
+    }
+    const manualReviewRequired = identityWarnings.length > 0 || (
       (Math.max(top.qualityScore, 1) - second.qualityScore) / Math.max(top.qualityScore, 1)
     ) < 0.05
+    group.identityWarnings = identityWarnings
     if (!manualReviewRequired) {
       top.isKeeper = true
       group.copies.slice(1).forEach((copy: any) => { copy.isDeleteTarget = true })

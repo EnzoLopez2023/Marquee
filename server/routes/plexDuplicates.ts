@@ -9,6 +9,7 @@ import {
   normalizeResolution,
   normalizeTitle,
 } from '../domain/duplicates/grouping.js'
+import { assessSameMovie } from '../domain/duplicates/sameMovie.js'
 import { canonicalPlexId } from '../domain/media/plexId.js'
 
 interface DeleteRequest {
@@ -47,6 +48,7 @@ const noLeaseGuard: DeletionLeaseGuard = {
 export function createPlexDuplicatesRouter(
   db: Database.Database,
   leaseGuard: DeletionLeaseGuard = noLeaseGuard,
+  onDeleted: () => void = () => {},
 ) {
   const router = Router()
   const insert = db.prepare(`
@@ -374,6 +376,7 @@ export function createPlexDuplicatesRouter(
     }
 
     let keeperMetadata: any
+    let keeperFound: { media: any; part: any } = { media: null, part: null }
     try {
       const data = await plexJson<any>(
         `/library/metadata/${keeperRatingKey}`,
@@ -388,6 +391,7 @@ export function createPlexDuplicatesRouter(
         body.keeperFilePath,
       )
       if (!found.media) throw new Error('Keeper media version not found on Plex')
+      keeperFound = found
       if (normalizeResolution(found.media.videoResolution) !== expectedResolution) {
         throw new Error('Keeper resolution does not match the duplicate group')
       }
@@ -403,6 +407,35 @@ export function createPlexDuplicatesRouter(
         }),
         error_message: error instanceof Error ? error.message : String(error) })
       return res.status(409).json({ error: 'Could not verify keeper on Plex' })
+    }
+
+    // Guard 5b: the two files must look like the same movie, not just share a Plex match.
+    const sameMovie = assessSameMovie(
+      {
+        filePath: targetPart?.file,
+        durationMs: Number(targetMedia?.duration ?? targetMetadata.duration) || null,
+      },
+      {
+        filePath: keeperFound.part?.file ?? body.keeperFilePath,
+        durationMs: Number(keeperFound.media?.duration ?? keeperMetadata?.duration) || null,
+      },
+    )
+    if (sameMovie.verdict === 'mismatch') {
+      audit({ ...base, action: 'delete_attempt', status: 'verify_failed',
+        snapshot_json: safeJson({
+          request: JSON.parse(requestSnapshot),
+          sameMovie,
+          targetMetadata,
+          keeperMetadata,
+        }),
+        error_message: `Copies do not look like the same movie: ${sameMovie.reasons.join('; ')}` })
+      return res.status(409).json({
+        error: 'These files do not look like the same movie. Fix the match in Plex before deleting.',
+        code: 'NOT_SAME_MOVIE',
+        reasons: sameMovie.reasons,
+        retry: false,
+        correlationId,
+      })
     }
 
     try {
@@ -505,6 +538,11 @@ export function createPlexDuplicatesRouter(
         title: body.expectedTitle,
         year: body.expectedYear,
       })
+    }
+    try {
+      onDeleted()
+    } catch (error) {
+      console.error('Delete committed but the file history trail could not be updated:', error)
     }
     return res.json({
       success: true,

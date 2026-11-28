@@ -35,6 +35,8 @@ export interface DuplicateCopy {
   qualityReasons: string[]
   isKeeper:       boolean
   isDeleteTarget: boolean
+  /** File name or running time says this copy is a different movie than the top copy. */
+  identityMismatch?: boolean
 }
 
 export interface DuplicateGroup {
@@ -45,6 +47,8 @@ export interface DuplicateGroup {
   resolution:             string | null    // canonical resolution for this group ("4k", "1080", etc.)
   is3D:                   boolean          // group-wide flag — every copy is a 3D edition
   manualReviewRequired:   boolean
+  /** Why the copies may be different movies despite sharing one Plex match. */
+  identityWarnings?:      string[]
   potentialSavingsBytes:  number
   copies:                 DuplicateCopy[]
 }

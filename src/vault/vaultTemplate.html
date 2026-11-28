@@ -1,0 +1,837 @@
+<meta charset="utf-8">
+<title>The Movie Vault</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@500;700;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: projection-booth dark-first — marquee header, film-strip hero, one filter row, chart wall, then the reel (table) with a slide-in detail drawer. */
+:root {
+  color-scheme: dark;
+  --bg: #0f1018; --panel: #171925; --panel-2: #1e2030; --line: #2a2d40; --line-2: #383b52;
+  --fg: #eeeef4; --fg-2: #b9bbcc; --muted: #8a8ca0;
+  --amber: #f2a93b; --amber-ink: #1b1204; --amber-soft: rgba(242,169,59,.14);
+  --grid: #26283a; --axis: #3a3d55;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+  --shadow: 0 20px 60px rgba(0,0,0,.45);
+  --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
+  color-scheme: light;
+  --bg: #f6f5f1; --panel: #ffffff; --panel-2: #f0eee8; --line: #e2dfd6; --line-2: #cfcbc0;
+  --fg: #16151c; --fg-2: #4b4a55; --muted: #7d7b85;
+  --amber: #b86e00; --amber-ink: #ffffff; --amber-soft: rgba(184,110,0,.10);
+  --grid: #ebe8e0; --axis: #c9c5ba;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+  --shadow: 0 20px 50px rgba(30,25,10,.14);
+} }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f5f1; --panel: #ffffff; --panel-2: #f0eee8; --line: #e2dfd6; --line-2: #cfcbc0;
+  --fg: #16151c; --fg-2: #4b4a55; --muted: #7d7b85;
+  --amber: #b86e00; --amber-ink: #ffffff; --amber-soft: rgba(184,110,0,.10);
+  --grid: #ebe8e0; --axis: #c9c5ba;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+  --shadow: 0 20px 50px rgba(30,25,10,.14);
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 14px; line-height: 1.5; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--panel); }
+.wrap { max-width: 1320px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ── Marquee header ── */
+.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; align-items: center; gap: 16px; padding-block: 10px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 900; font-size: 26px; letter-spacing: .06em; text-transform: uppercase; line-height: 1; }
+.bulbs { display: grid; grid-template-columns: repeat(3, 6px); gap: 3px; }
+.bulbs i { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 6px var(--amber); animation: blink 2.4s infinite; }
+.bulbs i:nth-child(2n) { animation-delay: .8s } .bulbs i:nth-child(3n) { animation-delay: 1.6s }
+@keyframes blink { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+.search { flex: 1 1 280px; position: relative; min-width: 0; }
+.search input { width: 100%; padding: 10px 14px 10px 38px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--panel-2); outline: none; }
+.search input:focus { border-color: var(--amber); }
+.search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; stroke: var(--muted); fill: none; stroke-width: 2; }
+.theme-btn { border: 1px solid var(--line-2); background: var(--panel-2); border-radius: 999px; padding: 8px 14px; cursor: pointer; color: var(--fg-2); }
+.theme-btn:hover { color: var(--fg); border-color: var(--amber); }
+
+/* ── Hero ── */
+.hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); background:
+  radial-gradient(1200px 400px at 85% -10%, var(--amber-soft), transparent 60%), var(--bg); }
+.hero .wrap { padding-block: 36px 28px; display: grid; grid-template-columns: 1.3fr 1fr; gap: 32px; align-items: end; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--amber); }
+.hero h1 { font-family: var(--display); font-weight: 900; font-size: clamp(48px, 8vw, 104px); line-height: .88; letter-spacing: .01em; text-transform: uppercase; margin-top: 10px; }
+.hero h1 span { color: var(--amber); }
+.hero p { color: var(--fg-2); max-width: 60ch; margin: 14px 0 0; font-size: 15px; }
+.marquee-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.marquee-stats div { background: var(--panel); padding: 16px; min-width: 0; }
+.marquee-stats b { display: block; font-family: var(--display); font-size: 40px; font-weight: 700; line-height: 1; }
+.marquee-stats small { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.filmstrip { height: 22px; margin-top: 26px; background:
+  repeating-linear-gradient(90deg, transparent 0 10px, var(--bg) 10px 22px) center/100% 8px no-repeat, var(--panel-2);
+  border-block: 1px solid var(--line); opacity: .9; }
+
+/* ── Filters ── */
+.filters { padding-block: 18px 6px; display: flex; flex-direction: column; gap: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--panel); cursor: pointer; color: var(--fg-2); font-size: 13px; transition: border-color .15s, background .15s; }
+.chip:hover { border-color: var(--fg-2); }
+.chip[aria-pressed="true"] { background: var(--panel-2); color: var(--fg); border-color: var(--fg-2); }
+.chip[aria-pressed="false"] .dot { opacity: .35; }
+.chip .dot { width: 10px; height: 10px; border-radius: 3px; }
+.chip .ct { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.field select, .field input[type="number"] { background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.field input[type="number"] { width: 92px; }
+.field input[type="range"] { width: 140px; accent-color: var(--amber); }
+.toggle { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); cursor: pointer; font-size: 13px; color: var(--fg-2); }
+.toggle input { accent-color: var(--amber); }
+.reset { background: none; border: 0; color: var(--amber); cursor: pointer; padding: 8px 4px; font-weight: 600; }
+
+/* ── KPI strip ── */
+.kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; padding-block: 14px; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; min-width: 0; }
+.kpi small { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.kpi b { display: block; font-size: 26px; font-weight: 700; letter-spacing: -.01em; margin-top: 2px; }
+.kpi span { color: var(--fg-2); font-size: 12px; }
+
+/* ── Charts ── */
+.charts { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; padding-block: 6px 18px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px 16px 12px; min-width: 0; position: relative; }
+.card h3 { font-size: 15px; font-weight: 700; }
+.card .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.c-folder { grid-column: span 5; } .c-decade { grid-column: span 7; }
+.c-res { grid-column: span 4; } .c-size { grid-column: span 4; } .c-genre { grid-column: span 4; }
+.chart { margin-top: 10px; width: 100%; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { fill: var(--muted); font-size: 11px; font-family: var(--body); }
+.chart .lbl { fill: var(--fg-2); }
+.chart .val { fill: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart .gridl { stroke: var(--grid); stroke-width: 1; }
+.chart .base { stroke: var(--axis); stroke-width: 1; }
+.chart .mark { cursor: pointer; transition: opacity .15s; }
+.chart .mark:hover, .chart .mark:focus { opacity: .8; outline: none; }
+.chart .dim { opacity: .25; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12px; color: var(--fg-2); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.tip { position: fixed; z-index: 50; pointer-events: none; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px; box-shadow: var(--shadow); font-size: 12px; min-width: 140px; }
+.tip b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+.tip .k { display: inline-block; width: 12px; height: 2px; margin-right: 6px; vertical-align: 3px; }
+.tip .r { color: var(--fg-2); display: flex; justify-content: space-between; gap: 12px; }
+
+/* ── Tier guide ── */
+.guide { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; padding-block: 4px 22px; }
+.tier { border-radius: 14px; padding: 14px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--c); min-width: 0; cursor: pointer; text-align: left; }
+.tier:hover { border-color: var(--c); }
+.tier h4 { margin: 0; font-family: var(--display); font-size: 22px; letter-spacing: .04em; text-transform: uppercase; }
+.tier p { margin: 6px 0 8px; color: var(--fg-2); font-size: 12.5px; }
+.tier .meta { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.section-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 8px; }
+.section-h h2 { font-family: var(--display); font-size: 30px; letter-spacing: .04em; text-transform: uppercase; }
+.section-h span { color: var(--muted); font-size: 13px; }
+
+/* ── Table ── */
+.tablebox { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow-x: auto; margin-block: 10px 14px; }
+table { width: 100%; border-collapse: collapse; min-width: 860px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--panel-2); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); cursor: pointer; user-select: none; }
+th[aria-sort="ascending"]::after { content: " ▲"; color: var(--amber); }
+th[aria-sort="descending"]::after { content: " ▼"; color: var(--amber); }
+td.t { white-space: normal; min-width: 240px; }
+td.t b { font-weight: 600; }
+td.t small { display: block; color: var(--muted); font-size: 11.5px; font-family: var(--mono); overflow-wrap: anywhere; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--panel-2); }
+td.r { text-align: right; font-variant-numeric: tabular-nums; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 12px; background: var(--panel-2); border: 1px solid var(--line); color: var(--fg-2); }
+.pill i { width: 8px; height: 8px; border-radius: 2px; }
+.res { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line-2); color: var(--fg-2); }
+.res.uhd { border-color: var(--amber); color: var(--amber); }
+.warn { color: var(--s8); font-size: 12px; }
+.sizebar { display: inline-block; height: 6px; border-radius: 3px; background: var(--amber); opacity: .7; vertical-align: middle; margin-right: 8px; }
+.more { display: flex; justify-content: center; gap: 10px; padding-bottom: 40px; align-items: center; color: var(--muted); }
+.btn { border: 1px solid var(--line-2); background: var(--panel); border-radius: 999px; padding: 9px 18px; cursor: pointer; font-weight: 600; }
+.btn:hover { border-color: var(--amber); color: var(--amber); }
+.empty { padding: 40px; text-align: center; color: var(--muted); }
+
+/* ── Drawer ── */
+.scrim { position: fixed; inset: 0; background: rgba(5,6,10,.5); z-index: 40; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.scrim.on { opacity: 1; pointer-events: auto; }
+.drawer { position: fixed; z-index: 41; top: 0; right: 0; bottom: 0; width: min(480px, 100%); background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow); transform: translateX(105%); transition: transform .25s cubic-bezier(.2,.8,.2,1); overflow-y: auto; padding: calc(env(safe-area-inset-top, 0px) + 22px) max(22px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 22px) 22px; }
+.drawer.on { transform: none; }
+.drawer .x { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 14px); right: max(14px, env(safe-area-inset-right, 0px)); border: 1px solid var(--line-2); background: var(--panel-2); border-radius: 999px; width: 34px; height: 34px; cursor: pointer; }
+.drawer h2 { font-family: var(--display); font-size: 40px; line-height: .95; text-transform: uppercase; letter-spacing: .02em; padding-right: 40px; }
+.drawer .tag { color: var(--amber); font-style: italic; margin-top: 8px; }
+.drawer .plot { color: var(--fg-2); margin-top: 14px; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-top: 16px; }
+.facts div { background: var(--panel); padding: 10px 12px; min-width: 0; }
+.facts small { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.facts span { font-weight: 600; overflow-wrap: anywhere; }
+.genres { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.path { margin-top: 16px; font-family: var(--mono); font-size: 12px; color: var(--fg-2); background: var(--panel-2); border-radius: 10px; padding: 10px 12px; overflow-wrap: anywhere; display: flex; gap: 10px; align-items: start; justify-content: space-between; }
+.path button { flex: none; border: 1px solid var(--line-2); background: var(--panel); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+.stars { color: var(--amber); letter-spacing: 2px; }
+
+/* ── Missing video ── */
+.missbox { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px 16px; margin-block: 10px 22px; }
+.miss-tools { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.miss-note { color: var(--muted); font-size: 12.5px; flex: 1 1 280px; min-width: 0; }
+.miss-note b { color: var(--amber); font-family: var(--mono); font-size: 11px; }
+.seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line-2); }
+.seg button { border: 0; background: none; padding: 6px 14px; border-radius: 999px; cursor: pointer; color: var(--fg-2); font-weight: 600; font-size: 13px; }
+.seg button small { font-family: var(--mono); font-size: 11px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.seg button[aria-pressed="true"] small { color: var(--bg); opacity: .75; }
+.missgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 14px; }
+.missgroup { min-width: 0; }
+.missgroup h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.missgroup h4 i { width: 10px; height: 10px; border-radius: 3px; }
+.missitem { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; padding: 7px 10px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; cursor: pointer; border: 1px solid transparent; width: 100%; text-align: left; }
+.missitem:hover { border-color: var(--line-2); }
+.missitem span { min-width: 0; overflow-wrap: anywhere; }
+.missitem small { color: var(--muted); font-family: var(--mono); font-size: 11px; margin-left: 6px; }
+.missitem em { font-style: normal; font-family: var(--mono); font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: var(--amber-soft); color: var(--amber); flex: none; }
+
+/* ── File history trail ── */
+.trail-h { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-top: 18px; }
+.trail { list-style: none; margin: 8px 0 0; padding: 0 0 0 14px; border-left: 2px solid var(--line-2); display: flex; flex-direction: column; gap: 10px; }
+.trail li { position: relative; }
+.trail li::before { content: ""; position: absolute; left: -20px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--line-2); border: 2px solid var(--panel); }
+.trail li.ev-deleted::before, .trail li.ev-removed::before { background: var(--s8); }
+.trail li.ev-moved::before { background: var(--s1); }
+.trail li.ev-added::before, .trail li.ev-returned::before { background: var(--s3); }
+.trail b { font-size: 13px; }
+.trail small { display: block; color: var(--muted); font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+
+/* ── Library switcher ── */
+.lib { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line-2); }
+.lib button { border: 0; background: none; padding: 6px 14px; border-radius: 999px; cursor: pointer; color: var(--fg-2); font-weight: 600; font-size: 13px; display: inline-flex; gap: 6px; align-items: baseline; }
+.lib button small { font-family: var(--mono); font-size: 11px; color: var(--muted); font-weight: 400; }
+.lib button[aria-pressed="true"] { background: var(--amber); color: var(--amber-ink); }
+.lib button[aria-pressed="true"] small { color: var(--amber-ink); opacity: .8; }
+.hdr { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line-2); color: var(--fg-2); }
+.hdr.dv { border-color: var(--amber); color: var(--amber); }
+.badge4k { font-family: var(--mono); font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: var(--amber-soft); color: var(--amber); margin-left: 6px; vertical-align: 1px; }
+.c-audio { grid-column: span 4; }
+body.k4 .c-res, body.k4 .c-size, body.k4 .c-genre, body.k4 .c-audio { grid-column: span 3; }
+body:not(.k4) .c-audio { display: none; }
+
+@media (max-width: 1080px) {
+  body.k4 .c-res, body.k4 .c-size, body.k4 .c-genre, body.k4 .c-audio { grid-column: span 6; }
+  .hero .wrap { grid-template-columns: 1fr; }
+  .kpis { grid-template-columns: repeat(3, 1fr); }
+  .c-folder, .c-decade { grid-column: span 12; }
+  .c-res, .c-size, .c-genre { grid-column: span 6; }
+  .guide { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 640px) {
+  .kpis { grid-template-columns: repeat(2, 1fr); }
+  .c-res, .c-size, .c-genre, body.k4 .c-res, body.k4 .c-size, body.k4 .c-genre, body.k4 .c-audio { grid-column: span 12; }
+  .guide { grid-template-columns: 1fr; }
+  .marquee-stats b { font-size: 30px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><span class="bulbs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>The Vault</div>
+    <div class="lib" role="group" aria-label="Library">
+      <button type="button" id="libMovies" aria-pressed="true">Movies <small id="cntMovies"></small></button>
+      <button type="button" id="lib4k" aria-pressed="false">4K <small id="cnt4k"></small></button>
+    </div>
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <input id="q" type="search" placeholder="Search titles, directors, studios, plots…" aria-label="Search movies" autocomplete="off">
+    </div>
+    <button class="theme-btn" id="themeBtn" type="button">Theme</button>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <div class="eyebrow" id="heroEyebrow">\\DS1821\Plex\Movies · library snapshot</div>
+      <h1 id="heroH1">Every reel on <span>P:\Movies</span></h1>
+      <p id="heroLine">Loading the library…</p>
+    </div>
+    <div class="marquee-stats" id="heroStats">
+      <div><b class="num">—</b><small>Titles</small></div>
+      <div><b class="num">—</b><small>Terabytes</small></div>
+      <div><b class="num">—</b><small id="heroThird">Folders</small></div>
+    </div>
+  </div>
+  <div class="filmstrip" aria-hidden="true"></div>
+</section>
+
+<main>
+  <div class="wrap">
+    <section class="filters" aria-label="Filters">
+      <div class="chips" id="folderChips"></div>
+      <div class="row">
+        <div class="field"><label for="fGenre">Genre</label><select id="fGenre"><option value="">All genres</option></select></div>
+        <div class="field"><label for="fRes" id="fResLbl">Resolution</label><select id="fRes"><option value="">Any</option></select></div>
+        <div class="field"><label for="fRating">Content rating</label><select id="fRating"><option value="">Any</option></select></div>
+        <div class="field"><label for="fY1">Year from</label><input id="fY1" type="number" inputmode="numeric" placeholder="1925"></div>
+        <div class="field"><label for="fY2">Year to</label><input id="fY2" type="number" inputmode="numeric" placeholder="2026"></div>
+        <div class="field"><label for="fS1">Min GB</label><input id="fS1" type="number" min="0" step="0.5" placeholder="0"></div>
+        <div class="field"><label for="fS2">Max GB</label><input id="fS2" type="number" min="0" step="0.5" placeholder="∞"></div>
+        <div class="field"><label for="fScore">Min score <span id="scoreOut" class="num">0.0</span></label><input id="fScore" type="range" min="0" max="9" step="0.5" value="0"></div>
+        <label class="toggle"><input id="fShell" type="checkbox"> <span id="fShellLbl">Only empty shells</span></label>
+        <button class="reset" id="resetBtn" type="button">Reset filters</button>
+      </div>
+    </section>
+
+    <section class="kpis" id="kpis" aria-label="Summary for the current filters"></section>
+
+    <section class="charts" aria-label="Charts">
+      <div class="card c-folder"><h3 id="hFolder">Storage by folder</h3><div class="sub" id="sFolder">Terabytes on disk · click a bar to isolate that folder</div><div class="chart" id="chFolder"></div></div>
+      <div class="card c-decade"><h3>Titles by release decade</h3><div class="sub" id="sDecade">Stacked by folder group</div><div class="chart" id="chDecade"></div><div class="legend" id="lgDecade"></div></div>
+      <div class="card c-res"><h3 id="hRes">Resolution mix</h3><div class="sub" id="sRes">Share of titles in each folder group</div><div class="chart" id="chRes"></div><div class="legend" id="lgRes"></div></div>
+      <div class="card c-audio"><h3>Audio formats</h3><div class="sub">Default track · click to filter</div><div class="chart" id="chAudio"></div></div>
+      <div class="card c-size"><h3>File size spread</h3><div class="sub">Titles per size band</div><div class="chart" id="chSize"></div></div>
+      <div class="card c-genre"><h3>Top genres</h3><div class="sub">From Plex metadata · click to filter</div><div class="chart" id="chGenre"></div></div>
+    </section>
+
+    <div class="section-h"><h2>The tiers</h2><span id="guideSub">How __Main was sorted for Nino · click a tier to show only it</span></div>
+    <section class="guide" id="guide"></section>
+
+    <div class="section-h" id="missing"><h2>Missing video</h2><span id="missSub"></span></div>
+    <section class="missbox" aria-label="Titles with no video file">
+      <div class="miss-tools">
+        <div class="seg" role="group" aria-label="Which missing titles">
+          <button type="button" id="missLib" aria-pressed="true">In library folders <small id="missLibN"></small></button>
+          <button type="button" id="missTrash" aria-pressed="false">Trash leftovers <small id="missTrashN"></small></button>
+        </div>
+        <span class="miss-note">A folder with artwork and Plex info but no video file anywhere on P:\Movies. <b>4K</b> means a copy exists in P:\4K.</span>
+      </div>
+      <div class="missgrid" id="missGrid"></div>
+    </section>
+
+    <div class="section-h"><h2>The reel</h2><span id="tableCount"></span></div>
+    <div class="tablebox"><table>
+      <thead><tr>
+        <th data-k="t">Title</th><th data-k="y">Year</th><th data-k="f" id="thFolder">Folder</th><th data-k="b" class="r">Size</th>
+        <th data-k="r" id="thRes">Res</th><th data-k="m">Rated</th><th data-k="s" class="r">Score</th><th data-k="rt" class="r">Runtime</th><th data-k="g">Genres</th>
+      </tr></thead>
+      <tbody id="tbody"></tbody>
+    </table></div>
+    <div class="more"><span id="shown"></span><button class="btn" id="moreBtn" type="button">Show 150 more</button></div>
+  </div>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Movie details" aria-hidden="true"><button class="x" id="closeBtn" type="button" aria-label="Close details">✕</button><div id="dBody"></div></aside>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+(() => {
+// ── Folder groups (fixed categorical order; colour follows the group, never rank) ──
+const GROUPS = [
+  { id: 'fav', name: "Nino's Favorites", c: '--s1', folders: ["_Nino's Favorites"] },
+  { id: 't1', name: 'Tier 1', c: '--s2', folders: ['__Tier1'] },
+  { id: 't2', name: 'Tier 2', c: '--s3', folders: ['__Tier2'] },
+  { id: 't3', name: 'Tier 3', c: '--s4', folders: ['__Tier3'] },
+  { id: 'col', name: 'Collections', c: '--s5', folders: ['_Christmas', '_MCU', '_StarWars', '_New Releases', '__Main'] },
+  { id: 'kids', name: 'Kids', c: '--s6', folders: ['_Kids Movies'] },
+  { id: 'hw', name: 'Halloween', c: '--s7', folders: ['_Halloween'] },
+  { id: 'trash', name: 'Trash', c: '--s8', folders: ['__Tier Trash'] },
+  { id: 'k4', name: 'Only in 4K', c: '--muted', folders: ['4K only'] },
+];
+const FOLDER_LABEL = { "_Nino's Favorites": "Nino's Favorites", '__Tier1': 'Tier 1', '__Tier2': 'Tier 2', '__Tier3': 'Tier 3', '__Tier Trash': 'Trash',
+  '_Kids Movies': 'Kids', '_Halloween': 'Halloween', '_Christmas': 'Christmas', '_MCU': 'MCU', '_StarWars': 'Star Wars', '_New Releases': 'New Releases', '__Main': '__Main', '4K only': 'Only in 4K' };
+const TIER_INFO = [
+  { f: "_Nino's Favorites", h: 'Favorites', p: "Nino's hand-picked core: action thrillers, military, sci-fi action, kaiju, crime classics. Untouched by the sort." },
+  { f: '__Tier1', h: 'Tier 1', p: 'Sure things. Dead-center in the taste profile, plus franchise runs already started in Favorites.' },
+  { f: '__Tier2', h: 'Tier 2', p: 'Good, well-known movies. Solid picks in Nino\u2019s lanes and acclaimed films outside them.' },
+  { f: '__Tier3', h: 'Tier 3', p: 'B-movies, streaming filler, off-taste titles, stand-up, docs and concerts. The catch-all.' },
+  { f: '__Tier Trash', h: 'Trash', p: 'Delete-when-you-need-space: mockbusters, DTV junk, Lifetime movies, empty Plex shells and duplicates.' },
+];
+const FOLDERS = ["_Nino's Favorites", '__Tier1', '__Tier2', '__Tier3', '__Tier Trash', '_Kids Movies', '_Halloween', '_Christmas', '_MCU', '_StarWars', '_New Releases', '__Main', '4K only'];
+const groupOf = {}; GROUPS.forEach((g, i) => g.folders.forEach(f => groupOf[f] = i));
+const colorOf = gi => `var(${GROUPS[gi].c})`;
+const GiB = 1073741824;
+const fmtGB = b => { const g = b / GiB; return g >= 1000 ? (g / 1024).toFixed(2) + ' TB' : g >= 10 ? g.toFixed(0) + ' GB' : g.toFixed(1) + ' GB'; };
+const fmtN = n => Math.round(n).toLocaleString();
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+const HDR_LABEL = { dolbyvision: 'Dolby Vision', hdr10: 'HDR10', hdr10plus: 'HDR10+', hlg: 'HLG', '': 'SDR' };
+const hdrOf = d => d.hdr === undefined ? 'Not reported' : (HDR_LABEL[(d.hdr || '').toLowerCase()] ?? d.hdr);
+const AUDIO_LABEL = { atmos: 'Dolby Atmos', truehd: 'Dolby TrueHD', dts_x: 'DTS:X', dtshd_ma: 'DTS-HD MA', dts: 'DTS', eac3: 'Dolby Digital+', ac3: 'Dolby Digital', aac: 'AAC', flac: 'FLAC', opus: 'Opus', '': 'Unknown' };
+const audioOf = d => AUDIO_LABEL[(d.ac || '').toLowerCase()] ?? d.ac;
+
+const LIB = { movies: [], k4: [] };
+let MODE = 'movies', DATA = [], VIEW = [], shownN = 150, sortK = 'b', sortDir = -1;
+const state = { folders: new Set(), q: '', genre: '', res: '', rating: '', y1: null, y2: null, s1: null, s2: null, score: 0, shell: false, audio: '' };
+
+// ── Theme toggle (per-viewer convenience) ──
+const root = document.documentElement;
+try { const t = localStorage.getItem('vault-theme'); if (t) root.dataset.theme = t; } catch (e) {}
+$('themeBtn').addEventListener('click', () => {
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : !matchMedia('(prefers-color-scheme: light)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('vault-theme', root.dataset.theme); } catch (e) {}
+  renderCharts();
+});
+
+// ── Tooltip ──
+const tip = $('tip');
+function showTip(ev, html) { tip.innerHTML = html; tip.hidden = false; moveTip(ev); }
+function moveTip(ev) {
+  const r = tip.getBoundingClientRect(); let x = (ev.clientX ?? 0) + 14, y = (ev.clientY ?? 0) + 14;
+  if (ev.type === 'focus') { const b = ev.target.getBoundingClientRect(); x = b.right + 8; y = b.top; }
+  if (x + r.width > innerWidth - 8) x = (ev.clientX ?? innerWidth) - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = innerHeight - r.height - 8;
+  tip.style.left = Math.max(8, x) + 'px'; tip.style.top = Math.max(8, y) + 'px';
+}
+function hideTip() { tip.hidden = true; }
+function bindTip(el, fn) {
+  el.addEventListener('pointerenter', e => showTip(e, fn())); el.addEventListener('pointermove', moveTip);
+  el.addEventListener('pointerleave', hideTip); el.addEventListener('focus', e => showTip(e, fn())); el.addEventListener('blur', hideTip);
+}
+const svgEl = (tag, attrs = {}) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+const roundedTop = (x, y, w, h, r) => { r = Math.min(r, w / 2, h); return h <= 0 ? '' : `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; };
+const roundedRight = (x, y, w, h, r) => { r = Math.min(r, h / 2, w); return w <= 0 ? '' : `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`; };
+function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
+
+// ── Filtering ──
+const resOf = d => MODE === 'k4' ? hdrOf(d) : (d.r || 'Unknown');
+function matches(d) {
+  if (state.folders.size && !state.folders.has(d.fx)) return false;
+  if (state.genre && !d.g.includes(state.genre)) return false;
+  if (state.res && resOf(d) !== state.res) return false;
+  if (state.audio && audioOf(d) !== state.audio) return false;
+  if (state.rating && (d.m || 'Unrated') !== state.rating) return false;
+  if (state.y1 && (!d.y || d.y < state.y1)) return false;
+  if (state.y2 && (!d.y || d.y > state.y2)) return false;
+  const gb = d.b / GiB;
+  if (state.s1 != null && gb < state.s1) return false;
+  if (state.s2 != null && gb > state.s2) return false;
+  if (state.score && (!d.s || d.s < state.score)) return false;
+  if (state.shell && (MODE === 'k4' ? d.also : d.vc > 0)) return false;
+  if (state.q && !d._q.includes(state.q)) return false;
+  return true;
+}
+function apply() {
+  VIEW = DATA.filter(matches);
+  sortView(); shownN = 150;
+  renderKpis(); renderCharts(); renderTable(); renderChips(); renderGuide();
+}
+function sortView() {
+  const k = sortK, dir = sortDir;
+  VIEW.sort((a, b) => {
+    let x = a[k], y = b[k];
+    if (k === 'f') { x = FOLDER_LABEL[a.fx]; y = FOLDER_LABEL[b.fx]; }
+    if (k === 'g') { x = a.g[0] || ''; y = b.g[0] || ''; }
+    if (k === 'r') { x = resOf(a); y = resOf(b); }
+    if (x == null || x === '') return 1; if (y == null || y === '') return -1;
+    return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir;
+  });
+}
+
+// ── Library switch ──
+function setMode(m, push = true) {
+  MODE = m; DATA = LIB[m];
+  document.body.classList.toggle('k4', m === 'k4');
+  $('libMovies').setAttribute('aria-pressed', m === 'movies'); $('lib4k').setAttribute('aria-pressed', m === 'k4');
+  if (push) { try { history.replaceState(null, '', m === 'k4' ? '#4k' : '#movies'); } catch (e) {} }
+  resetState(false);
+  const total = DATA.reduce((a, d) => a + d.b, 0), yrs = DATA.map(d => d.y).filter(Boolean);
+  const hs = $('heroStats').querySelectorAll('b');
+  hs[0].textContent = fmtN(DATA.length); hs[1].textContent = (total / 1099511627776).toFixed(1);
+  if (m === 'k4') {
+    const both = DATA.filter(d => d.also).length;
+    $('heroEyebrow').textContent = '\\\\DS1821\\Plex\\4K · UHD library snapshot';
+    $('heroH1').innerHTML = 'The <span>4K</span> shelf';
+    hs[2].textContent = fmtN(DATA.filter(d => (d.hdr || '').toLowerCase() === 'dolbyvision' || (d.hdr || '').toLowerCase() === 'hdr10').length); $('heroThird').textContent = 'HDR titles';
+    $('heroLine').textContent = `${fmtN(DATA.length)} UHD titles from ${Math.min(...yrs)} to ${Math.max(...yrs)}. ${fmtN(both)} also have a copy in P:\\Movies and ${fmtN(DATA.length - both)} live only here. Chips and colors show which Movies folder holds the matching copy.`;
+    $('hFolder').textContent = '4K storage by matching Movies folder'; $('sFolder').textContent = 'Where the HD copy of each 4K title lives · click to isolate';
+    $('sDecade').textContent = 'Stacked by matching Movies folder';
+    $('hRes').textContent = 'HDR format'; $('sRes').textContent = 'Share of 4K titles per matching folder';
+    $('fResLbl').textContent = 'HDR format'; $('fShellLbl').textContent = 'Only titles not in P:\\Movies';
+    $('guideSub').textContent = 'How many titles in each tier also have a 4K copy · click to see them';
+    $('thFolder').textContent = 'Also in'; $('thRes').textContent = 'HDR';
+  } else {
+    $('heroEyebrow').textContent = '\\\\DS1821\\Plex\\Movies · library snapshot';
+    $('heroH1').innerHTML = 'Every reel on <span>P:\\Movies</span>';
+    hs[2].textContent = new Set(DATA.map(d => d.f)).size; $('heroThird').textContent = 'Folders';
+    $('heroLine').textContent = `${fmtN(DATA.length)} titles across ${new Set(DATA.map(d => d.f)).size} folders, from ${Math.min(...yrs)} to ${Math.max(...yrs)}. ${fmtN(DATA.filter(d => d.k4).length)} of them also have a 4K copy. Filter by folder, tier, genre, size or score, then open any title for its Plex details and path on the NAS.`;
+    $('hFolder').textContent = 'Storage by folder'; $('sFolder').textContent = 'Terabytes on disk · click a bar to isolate that folder';
+    $('sDecade').textContent = 'Stacked by folder group';
+    $('hRes').textContent = 'Resolution mix'; $('sRes').textContent = 'Share of titles in each folder group';
+    $('fResLbl').textContent = 'Resolution'; $('fShellLbl').textContent = 'Only empty shells';
+    $('guideSub').textContent = 'How __Main was sorted for Nino · click a tier to show only it';
+    $('thFolder').textContent = 'Folder'; $('thRes').textContent = 'Res';
+  }
+  buildSelects(); sortK = 'b'; sortDir = -1; apply();
+}
+
+// ── Chips & filter controls ──
+function renderChips() {
+  const box = $('folderChips'); box.textContent = '';
+  const counts = {}; DATA.forEach(d => counts[d.fx] = (counts[d.fx] || 0) + 1);
+  [...FOLDERS.filter(f => counts[f]), ...Object.keys(counts).filter(f => !FOLDERS.includes(f)).sort()].forEach(f => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip';
+    b.setAttribute('aria-pressed', state.folders.size === 0 || state.folders.has(f) ? 'true' : 'false');
+    const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = colorOf(groupOf[f]);
+    const t = document.createElement('span'); t.textContent = FOLDER_LABEL[f];
+    const c = document.createElement('span'); c.className = 'ct'; c.textContent = fmtN(counts[f]);
+    b.append(dot, t, c);
+    b.addEventListener('click', ev => {
+      if (ev.shiftKey || ev.ctrlKey || ev.metaKey) { state.folders.has(f) ? state.folders.delete(f) : state.folders.add(f); }
+      else if (state.folders.size === 1 && state.folders.has(f)) state.folders.clear();
+      else { state.folders.clear(); state.folders.add(f); }
+      apply();
+    });
+    b.title = 'Click to isolate · Shift-click to add or remove';
+    box.append(b);
+  });
+}
+function fillSelect(id, first, values, label = v => v) {
+  const s = $(id); s.textContent = '';
+  const o0 = document.createElement('option'); o0.value = ''; o0.textContent = first; s.append(o0);
+  values.forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = label(v); s.append(o); });
+}
+function buildSelects() {
+  const gs = {}; DATA.forEach(d => d.g.forEach(g => gs[g] = (gs[g] || 0) + 1));
+  fillSelect('fGenre', 'All genres', Object.keys(gs).sort(), g => `${g} (${gs[g]})`);
+  const rs = {}; DATA.forEach(d => { const r = resOf(d); rs[r] = (rs[r] || 0) + 1; });
+  const order = MODE === 'k4' ? ['Dolby Vision', 'HDR10+', 'HDR10', 'HLG', 'SDR'] : ['2160p', '1080p', '1080i', '720p', '480p', 'Unknown'];
+  fillSelect('fRes', 'Any', [...order.filter(r => rs[r]), ...Object.keys(rs).filter(r => !order.includes(r))], r => `${r} (${rs[r]})`);
+  const ms = {}; DATA.forEach(d => { const m = d.m || 'Unrated'; ms[m] = (ms[m] || 0) + 1; });
+  fillSelect('fRating', 'Any', Object.keys(ms).sort((a, b) => ms[b] - ms[a]), m => `${m} (${ms[m]})`);
+}
+function resetState(rerender = true) {
+  Object.assign(state, { q: '', genre: '', res: '', rating: '', y1: null, y2: null, s1: null, s2: null, score: 0, shell: false, audio: '' }); state.folders.clear();
+  ['q', 'fY1', 'fY2', 'fS1', 'fS2'].forEach(i => $(i).value = ''); ['fGenre', 'fRes', 'fRating'].forEach(i => $(i).value = '');
+  $('fScore').value = 0; $('scoreOut').textContent = '0.0'; $('fShell').checked = false;
+  if (rerender) apply();
+}
+function bindControls() {
+  let t; $('q').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { state.q = e.target.value.trim().toLowerCase(); apply(); }, 160); });
+  $('fGenre').addEventListener('change', e => { state.genre = e.target.value; apply(); });
+  $('fRes').addEventListener('change', e => { state.res = e.target.value; apply(); });
+  $('fRating').addEventListener('change', e => { state.rating = e.target.value; apply(); });
+  const num = (id, k) => $(id).addEventListener('change', e => { state[k] = e.target.value === '' ? null : +e.target.value; apply(); });
+  num('fY1', 'y1'); num('fY2', 'y2'); num('fS1', 's1'); num('fS2', 's2');
+  $('fScore').addEventListener('input', e => { state.score = +e.target.value; $('scoreOut').textContent = state.score.toFixed(1); clearTimeout(t); t = setTimeout(apply, 120); });
+  $('fShell').addEventListener('change', e => { state.shell = e.target.checked; apply(); });
+  $('resetBtn').addEventListener('click', () => resetState());
+  $('libMovies').addEventListener('click', () => MODE !== 'movies' && setMode('movies'));
+  $('lib4k').addEventListener('click', () => MODE !== 'k4' && setMode('k4'));
+  addEventListener('hashchange', () => { const m = location.hash === '#4k' ? 'k4' : 'movies'; if (m !== MODE) setMode(m, false); });
+  document.querySelectorAll('th[data-k]').forEach(th => th.addEventListener('click', () => {
+    const k = th.dataset.k; if (sortK === k) sortDir *= -1; else { sortK = k; sortDir = ['t', 'f', 'g', 'r', 'm'].includes(k) ? 1 : -1; }
+    sortView(); shownN = 150; renderTable();
+  }));
+  $('moreBtn').addEventListener('click', () => { shownN += 150; renderTable(); });
+  $('scrim').addEventListener('click', closeDrawer); $('closeBtn').addEventListener('click', closeDrawer);
+  addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+}
+
+// ── KPIs ──
+function renderKpis() {
+  const n = VIEW.length, bytes = VIEW.reduce((a, d) => a + d.b, 0);
+  const years = VIEW.map(d => d.y).filter(Boolean).sort((a, b) => a - b);
+  const scores = VIEW.map(d => d.s).filter(Boolean);
+  const hrs = VIEW.reduce((a, d) => a + (d.rt || 0), 0) / 60, withRt = VIEW.filter(d => d.rt).length;
+  const tiles = [
+    ['Titles', fmtN(n), n === DATA.length ? 'whole library' : `of ${fmtN(DATA.length)}`],
+    ['On disk', fmtGB(bytes), n ? `avg ${fmtGB(bytes / n)} each` : '—'],
+    ['Watch time', fmtN(hrs) + ' h', `${fmtN(hrs / 24)} days · ${fmtN(withRt)} with runtime`],
+    ['Median year', years.length ? years[Math.floor(years.length / 2)] : '—', years.length ? `${years[0]}–${years[years.length - 1]}` : ''],
+    ['Avg score', scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : '—', `${fmtN(scores.length)} rated in Plex`],
+  ];
+  if (MODE === 'k4') {
+    const dv = VIEW.filter(d => (d.hdr || '').toLowerCase() === 'dolbyvision').length, hdr = VIEW.filter(d => d.hdr).length, both = VIEW.filter(d => d.also).length;
+    tiles.push(['HDR', fmtN(hdr), `${fmtN(dv)} Dolby Vision · ${fmtN(both)} also in Movies`]);
+  } else {
+    tiles.push(['Empty shells', fmtN(VIEW.filter(d => d.vc === 0).length), `${fmtN(VIEW.filter(d => d.k4).length)} have a 4K copy`]);
+  }
+  $('kpis').innerHTML = tiles.map(([k, v, s]) => `<div class="kpi"><small>${k}</small><b class="num">${esc(v)}</b><span>${esc(s)}</span></div>`).join('');
+}
+
+// ── Charts ──
+function renderCharts() { hideTip(); chartFolder(); chartDecade(); chartRes(); chartSize(); chartGenre(); if (MODE === 'k4') chartAudio(); }
+function chartFolder() {
+  const box = $('chFolder'); box.textContent = '';
+  const agg = {}; VIEW.forEach(d => { (agg[d.fx] ||= { b: 0, n: 0 }); agg[d.fx].b += d.b; agg[d.fx].n++; });
+  const rows = FOLDERS.filter(f => agg[f]).map(f => ({ f, ...agg[f] })).sort((a, b) => b.b - a.b);
+  if (!rows.length) { box.innerHTML = '<div class="empty">No titles match.</div>'; return; }
+  const W = 520, lw = 118, rw = 96, bh = 20, gap = 8, H = rows.length * (bh + gap) + 6;
+  const max = Math.max(...rows.map(r => r.b)), sx = v => (W - lw - rw) * v / max;
+  const s = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': $('hFolder').textContent });
+  rows.forEach((r, i) => {
+    const y = i * (bh + gap) + 2;
+    const t = svgEl('text', { x: lw - 10, y: y + bh / 2 + 4, 'text-anchor': 'end', class: 'lbl' }); t.textContent = FOLDER_LABEL[r.f]; s.append(t);
+    const p = svgEl('path', { d: roundedRight(lw, y, Math.max(2, sx(r.b)), bh, 4), fill: colorOf(groupOf[r.f]), class: 'mark', tabindex: 0 });
+    bindTip(p, () => `<b>${fmtGB(r.b)}</b><div class="r"><span>${esc(FOLDER_LABEL[r.f])}</span><span>${fmtN(r.n)} titles</span></div>`);
+    p.addEventListener('click', () => { state.folders.clear(); state.folders.add(r.f); apply(); });
+    s.append(p);
+    const v = svgEl('text', { x: lw + sx(r.b) + 8, y: y + bh / 2 + 4, class: 'val' }); v.textContent = fmtGB(r.b); s.append(v);
+    const c = svgEl('text', { x: W, y: y + bh / 2 + 4, 'text-anchor': 'end' }); c.textContent = fmtN(r.n); s.append(c);
+  });
+  s.append(svgEl('line', { x1: lw, x2: lw, y1: 0, y2: H, class: 'base' }));
+  box.append(s);
+}
+function chartDecade() {
+  const box = $('chDecade'); box.textContent = '';
+  const decs = []; for (let d = 1920; d <= 2020; d += 10) decs.push(d);
+  const m = decs.map(() => GROUPS.map(() => 0));
+  VIEW.forEach(d => { if (!d.y) return; const i = Math.min(decs.length - 1, Math.max(0, Math.floor((d.y - 1920) / 10))); m[i][groupOf[d.fx] ?? 4]++; });
+  const tot = m.map(r => r.reduce((a, b) => a + b, 0));
+  const W = 640, H = 250, pl = 40, pb = 24, pt = 14, ch = H - pb - pt, cw = W - pl;
+  const max = niceMax(Math.max(1, ...tot)), bw = cw / decs.length - 10;
+  const s = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Titles by release decade' });
+  for (let k = 0; k <= 4; k++) {
+    const v = max * k / 4, y = pt + ch - ch * v / max;
+    s.append(svgEl('line', { x1: pl, x2: W, y1: y, y2: y, class: k ? 'gridl' : 'base' }));
+    const t = svgEl('text', { x: pl - 6, y: y + 4, 'text-anchor': 'end' }); t.textContent = fmtN(v); s.append(t);
+  }
+  decs.forEach((d, i) => {
+    const x = pl + i * (cw / decs.length) + 5; let y0 = pt + ch;
+    const segs = GROUPS.map((g, gi) => ({ gi, v: m[i][gi] })).filter(o => o.v);
+    segs.forEach((o, si) => {
+      const h = ch * o.v / max, top = si === segs.length - 1, hh = Math.max(0, h - (si ? 2 : 0));
+      const p = svgEl('path', { d: top ? roundedTop(x, y0 - h, bw, hh, 4) : `M${x},${y0 - h}h${bw}v${hh}h${-bw}Z`, fill: colorOf(o.gi), class: 'mark' });
+      bindTip(p, () => `<b>${fmtN(o.v)}</b><div class="r"><span><i class="k" style="background:${colorOf(o.gi)}"></i>${esc(GROUPS[o.gi].name)}</span><span>${d}s</span></div>`);
+      s.append(p); y0 -= h;
+    });
+    const lab = svgEl('text', { x: x + bw / 2, y: H - 6, 'text-anchor': 'middle' }); lab.textContent = `${String(d).slice(2)}s`; s.append(lab);
+    if (tot[i]) { const tv = svgEl('text', { x: x + bw / 2, y: pt + ch - ch * tot[i] / max - 5, 'text-anchor': 'middle', class: 'val' }); tv.textContent = fmtN(tot[i]); s.append(tv); }
+  });
+  box.append(s);
+  const used = new Set(VIEW.map(d => groupOf[d.fx] ?? 4));
+  $('lgDecade').innerHTML = GROUPS.map((g, gi) => used.has(gi) ? `<span><i style="background:${colorOf(gi)}"></i>${esc(g.name)}</span>` : '').join('');
+}
+function chartRes() {
+  const box = $('chRes'); box.textContent = '';
+  const k4 = MODE === 'k4';
+  const RES = k4 ? ['Dolby Vision', 'HDR10+', 'HDR10', 'SDR'] : ['2160p', '1080p', '720p', '480p', 'Unknown'];
+  const RC = k4 ? { 'Dolby Vision': 'var(--amber)', 'HDR10+': 'color-mix(in srgb, var(--amber) 55%, var(--panel))', 'HDR10': 'var(--s1)', 'SDR': 'var(--line-2)' }
+    : { '2160p': 'var(--amber)', '1080p': 'var(--s1)', '720p': 'color-mix(in srgb, var(--s1) 55%, var(--panel))', '480p': 'color-mix(in srgb, var(--s1) 28%, var(--panel))', 'Unknown': 'var(--line-2)' };
+  const norm = d => { const r = resOf(d); return k4 ? (RES.includes(r) ? r : 'HDR10') : (r === '1080i' ? '1080p' : RES.includes(r) ? r : 'Unknown'); };
+  const agg = GROUPS.map(() => Object.fromEntries(RES.map(r => [r, 0])));
+  VIEW.forEach(d => { agg[groupOf[d.fx] ?? 4][norm(d)]++; });
+  const rows = GROUPS.map((g, gi) => ({ gi, a: agg[gi], n: RES.reduce((s, r) => s + agg[gi][r], 0) })).filter(r => r.n);
+  const W = 360, lw = 98, bh = 16, gap = 9, H = rows.length * (bh + gap);
+  const s = svgEl('svg', { viewBox: `0 0 ${W} ${Math.max(H, 20)}`, role: 'img', 'aria-label': $('hRes').textContent });
+  rows.forEach((r, i) => {
+    const y = i * (bh + gap); let x = lw;
+    const t = svgEl('text', { x: lw - 8, y: y + bh / 2 + 4, 'text-anchor': 'end', class: 'lbl' }); t.textContent = GROUPS[r.gi].name; s.append(t);
+    RES.forEach(res => {
+      const v = r.a[res]; if (!v) return; const w = (W - lw) * v / r.n;
+      const p = svgEl('rect', { x, y, width: Math.max(0, w - 2), height: bh, rx: 3, fill: RC[res], class: 'mark' });
+      bindTip(p, () => `<b>${(100 * v / r.n).toFixed(1)}%</b><div class="r"><span>${res}</span><span>${fmtN(v)} titles</span></div><div class="r"><span>${esc(GROUPS[r.gi].name)}</span></div>`);
+      s.append(p); x += w;
+    });
+  });
+  box.append(s);
+  $('lgRes').innerHTML = RES.map(r => `<span><i style="background:${RC[r]}"></i>${r}</span>`).join('');
+}
+function chartSize() {
+  const box = $('chSize'); box.textContent = '';
+  const bins = MODE === 'k4' ? [[0, 10, '<10'], [10, 20, '10–20'], [20, 30, '20–30'], [30, 45, '30–45'], [45, 60, '45–60'], [60, 1e9, '60+']]
+    : [[0, 1, '<1'], [1, 2, '1–2'], [2, 4, '2–4'], [4, 8, '4–8'], [8, 15, '8–15'], [15, 30, '15–30'], [30, 1e9, '30+']];
+  const c = bins.map(() => 0); VIEW.forEach(d => { const g = d.b / GiB; const i = bins.findIndex(b => g >= b[0] && g < b[1]); if (i >= 0) c[i]++; });
+  const W = 360, H = 200, pl = 34, pb = 22, pt = 14, ch = H - pb - pt, cw = W - pl, max = niceMax(Math.max(1, ...c)), bw = cw / bins.length - 8;
+  const s = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'File size distribution' });
+  for (let k = 0; k <= 4; k++) { const y = pt + ch - ch * k / 4; s.append(svgEl('line', { x1: pl, x2: W, y1: y, y2: y, class: k ? 'gridl' : 'base' })); const t = svgEl('text', { x: pl - 5, y: y + 4, 'text-anchor': 'end' }); t.textContent = fmtN(max * k / 4); s.append(t); }
+  bins.forEach((b, i) => {
+    const x = pl + i * (cw / bins.length) + 4, h = ch * c[i] / max;
+    const p = svgEl('path', { d: roundedTop(x, pt + ch - h, bw, h, 4), fill: 'var(--amber)', class: 'mark', tabindex: 0 });
+    bindTip(p, () => `<b>${fmtN(c[i])}</b><div class="r"><span>${b[2]} GB</span><span>${VIEW.length ? (100 * c[i] / VIEW.length).toFixed(1) : 0}%</span></div>`);
+    p.addEventListener('click', () => { state.s1 = b[0]; state.s2 = b[1] > 1e8 ? null : b[1]; $('fS1').value = b[0]; $('fS2').value = state.s2 ?? ''; apply(); });
+    s.append(p);
+    const t = svgEl('text', { x: x + bw / 2, y: H - 6, 'text-anchor': 'middle' }); t.textContent = b[2]; s.append(t);
+  });
+  const u = svgEl('text', { x: W, y: 10, 'text-anchor': 'end' }); u.textContent = 'GB'; s.append(u);
+  box.append(s);
+}
+function rankedBars(boxId, rows, active, onClick, total) {
+  const box = $(boxId); box.textContent = '';
+  if (!rows.length) { box.innerHTML = '<div class="empty">No data for this slice.</div>'; return; }
+  const W = 360, lw = 110, rw = 46, bh = 15, gap = 7, H = rows.length * (bh + gap), max = rows[0][1];
+  const s = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+  rows.forEach(([g, n], i) => {
+    const y = i * (bh + gap), w = (W - lw - rw) * n / max;
+    const t = svgEl('text', { x: lw - 8, y: y + bh / 2 + 4, 'text-anchor': 'end', class: 'lbl' }); t.textContent = g; s.append(t);
+    const p = svgEl('path', { d: roundedRight(lw, y, Math.max(2, w), bh, 4), fill: active && active !== g ? 'var(--line-2)' : 'var(--s1)', class: 'mark', tabindex: 0 });
+    bindTip(p, () => `<b>${fmtN(n)}</b><div class="r"><span>${esc(g)}</span><span>${(100 * n / total).toFixed(1)}% of titles</span></div>`);
+    p.addEventListener('click', () => onClick(g));
+    s.append(p);
+    const v = svgEl('text', { x: lw + w + 6, y: y + bh / 2 + 4, class: 'val' }); v.textContent = fmtN(n); s.append(v);
+  });
+  box.append(s);
+}
+function chartGenre() {
+  const c = {}; VIEW.forEach(d => d.g.forEach(g => c[g] = (c[g] || 0) + 1));
+  rankedBars('chGenre', Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 9), state.genre,
+    g => { state.genre = state.genre === g ? '' : g; $('fGenre').value = state.genre; apply(); }, VIEW.length);
+}
+function chartAudio() {
+  const c = {}; VIEW.forEach(d => { const a = audioOf(d); c[a] = (c[a] || 0) + 1; });
+  rankedBars('chAudio', Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 9), state.audio,
+    a => { state.audio = state.audio === a ? '' : a; apply(); }, VIEW.length);
+}
+
+// ── Tier guide ──
+function renderGuide() {
+  const mv = {}; LIB.movies.forEach(d => { (mv[d.f] ||= { n: 0, b: 0, s: [], sh: 0, k4: 0 }); const a = mv[d.f]; a.n++; a.b += d.b; if (d.s) a.s.push(d.s); if (!d.vc) a.sh++; if (d.k4) a.k4++; });
+  $('guide').innerHTML = TIER_INFO.map(t => {
+    const a = mv[t.f] || { n: 0, b: 0, s: [], sh: 0, k4: 0 }, avg = a.s.length ? (a.s.reduce((x, y) => x + y, 0) / a.s.length).toFixed(1) : '—';
+    const on = state.folders.size === 1 && state.folders.has(t.f);
+    const meta = MODE === 'k4'
+      ? `${fmtN(a.k4)} of ${fmtN(a.n)} titles have a 4K copy (${a.n ? (100 * a.k4 / a.n).toFixed(0) : 0}%)`
+      : `${fmtN(a.n)} titles · ${fmtGB(a.b)} · avg score ${avg}${a.sh ? ` · ${fmtN(a.sh)} shells` : ''}`;
+    return `<button type="button" class="tier" data-f="${esc(t.f)}" style="--c:${colorOf(groupOf[t.f])}" aria-pressed="${on}"><h4>${t.h}</h4><p>${t.p}</p><div class="meta num">${meta}</div></button>`;
+  }).join('');
+  document.querySelectorAll('.tier').forEach(b => b.addEventListener('click', () => {
+    const f = b.dataset.f; if (state.folders.size === 1 && state.folders.has(f)) state.folders.clear(); else { state.folders.clear(); state.folders.add(f); }
+    apply(); document.querySelector('.tablebox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+}
+
+// ── Table ──
+function renderTable() {
+  const tb = $('tbody'), maxB = Math.max(1, ...VIEW.slice(0, 2000).map(d => d.b)), k4 = MODE === 'k4';
+  document.querySelectorAll('th[data-k]').forEach(th => th.setAttribute('aria-sort', th.dataset.k === sortK ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'));
+  if (!VIEW.length) { tb.innerHTML = '<tr><td colspan="9" class="empty">Nothing matches these filters. Try Reset filters.</td></tr>'; }
+  else tb.innerHTML = VIEW.slice(0, shownN).map(d => {
+    const gi = groupOf[d.fx] ?? 4, h = hdrOf(d);
+    const resCell = k4 ? `<span class="hdr ${h === 'Dolby Vision' ? 'dv' : ''}">${esc(h)}</span>` : (d.r ? `<span class="res ${d.r === '2160p' ? 'uhd' : ''}">${esc(d.r)}</span>` : '—');
+    return `<tr data-i="${d._i}" tabindex="0">
+      <td class="t"><b>${esc(d.t)}</b>${!k4 && d.k4 ? '<span class="badge4k">4K</span>' : ''}${d.vc ? '' : ' <span class="warn">· no video</span>'}<small>${esc(d.n)}</small></td>
+      <td class="num">${d.y ?? '—'}</td>
+      <td><span class="pill"><i style="background:${colorOf(gi)}"></i>${esc(FOLDER_LABEL[d.fx])}</span></td>
+      <td class="r"><span class="sizebar" style="width:${Math.max(2, 46 * d.b / maxB)}px"></span>${fmtGB(d.b)}</td>
+      <td>${resCell}</td>
+      <td>${esc(d.m || '—')}</td>
+      <td class="r">${d.s ?? '—'}</td>
+      <td class="r">${d.rt ? d.rt + 'm' : '—'}</td>
+      <td>${esc(d.g.slice(0, 3).join(', ') || '—')}</td></tr>`;
+  }).join('');
+  tb.querySelectorAll('tr[data-i]').forEach(tr => { const open = () => openDrawer(DATA[+tr.dataset.i]); tr.addEventListener('click', open); tr.addEventListener('keydown', e => { if (e.key === 'Enter') open(); }); });
+  const shown = Math.min(shownN, VIEW.length);
+  $('shown').textContent = `Showing ${fmtN(shown)} of ${fmtN(VIEW.length)}`;
+  $('moreBtn').hidden = shown >= VIEW.length;
+  $('tableCount').textContent = `${fmtN(VIEW.length)} titles · ${fmtGB(VIEW.reduce((a, d) => a + d.b, 0))} · click any row for details`;
+}
+
+// ── Drawer ──
+function openDrawer(d) {
+  const k4 = MODE === 'k4', gi = groupOf[d.fx] ?? 4;
+  const path = d.path || (k4 ? `P:\\4K\\${d.n}` : `P:\\Movies\\${d.f}\\${d.n}`);
+  const EVENT_LABEL = { added: 'Added', moved: 'Moved', removed: 'Gone from Plex', deleted: 'Deleted through Marquee', returned: 'Came back' };
+  const trail = Array.isArray(d.trail) && d.trail.length ? `<h3 class="trail-h">File history</h3><ol class="trail">${d.trail.map(e => {
+    let extra = ''; try { const x = e.detail && e.detail.startsWith('{') ? JSON.parse(e.detail) : null; if (x?.keptFilePath) extra = `<small>kept: ${esc(x.keptFilePath)}</small>`; } catch (err) {}
+    return `<li class="ev-${esc(e.event)}"><b>${esc(EVENT_LABEL[e.event] || e.event)}</b> <span class="num">${new Date(e.ts).toLocaleDateString()}</span>${
+      e.previous_path ? `<small>from ${esc(e.previous_path)}</small>` : ''}<small>${esc(e.file_path)}</small>${extra}</li>`; }).join('')}</ol>` : '';
+  const stars = d.s ? '★'.repeat(Math.round(d.s / 2)) + '☆'.repeat(5 - Math.round(d.s / 2)) : '';
+  const twin = k4 ? (d.also ? `HD copy in ${FOLDER_LABEL[d.also]}` : 'Only in the 4K library') : (d.k4 ? 'Also in the 4K library' : 'No 4K copy');
+  const video = [d.vc2, d.w && d.h ? `${d.w}×${d.h}` : '', d.vbr].filter(Boolean).join(' · ');
+  const audio = [d.ac ? audioOf(d) : '', d.ach ? `${d.ach} ch` : ''].filter(Boolean).join(' · ');
+  $('dBody').innerHTML = `
+    <div class="eyebrow">${esc(k4 ? '4K · ' + hdrOf(d) : FOLDER_LABEL[d.f])}${d.y ? ' · ' + d.y : ''}</div>
+    <h2>${esc(d.t)}</h2>
+    ${d.tl ? `<div class="tag">${esc(d.tl)}</div>` : ''}
+    ${d.s ? `<div style="margin-top:10px"><span class="stars">${stars}</span> <b class="num">${d.s}</b> <span style="color:var(--muted)">/ 10</span></div>` : ''}
+    ${d.p ? `<p class="plot">${esc(d.p)}</p>` : '<p class="plot" style="color:var(--muted)">No plot summary in the Plex metadata for this title.</p>'}
+    <div class="genres">${d.g.map(g => `<span class="pill">${esc(g)}</span>`).join('')}</div>
+    <div class="facts">
+      <div><small>${k4 ? 'Matching copy' : 'Folder'}</small><span><span class="pill"><i style="background:${colorOf(gi)}"></i>${esc(FOLDER_LABEL[d.fx])}</span></span></div>
+      <div><small>Size on disk</small><span class="num">${fmtGB(d.b)}</span></div>
+      <div><small>${k4 ? 'HDR' : 'Resolution'}</small><span>${esc(k4 ? hdrOf(d) : (d.r || 'Unknown'))}</span></div>
+      <div><small>4K status</small><span>${esc(twin)}</span></div>
+      ${video ? `<div><small>Video</small><span class="num">${esc(video)}</span></div>` : ''}
+      ${audio ? `<div><small>Audio</small><span>${esc(audio)}</span></div>` : ''}
+      <div><small>Rated</small><span>${esc(d.m || '—')}</span></div>
+      <div><small>Runtime</small><span class="num">${d.rt ? `${Math.floor(d.rt / 60)}h ${d.rt % 60}m` : '—'}</span></div>
+      <div><small>Director</small><span>${esc(d.d || '—')}</span></div>
+      <div><small>Studio</small><span>${esc(d.st || '—')}</span></div>
+      <div><small>Video files</small><span class="num">${d.vc}${d.x ? ' · .' + esc(d.x) : ''}${d.vc ? '' : ' <span class="warn">(empty shell)</span>'}</span></div>
+      <div><small>Last changed</small><span class="num">${esc(d.mod)}</span></div>
+    </div>
+    <div class="path"><span id="pathTxt">${esc(path)}</span><button type="button" id="copyBtn">Copy</button></div>
+    ${trail}`;
+  $('copyBtn').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(path); $('copyBtn').textContent = 'Copied'; }
+    catch (e) { const r = document.createRange(); r.selectNodeContents($('pathTxt')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $('copyBtn').textContent = 'Selected'; }
+  });
+  $('drawer').classList.add('on'); $('scrim').classList.add('on'); $('drawer').setAttribute('aria-hidden', 'false'); $('closeBtn').focus();
+}
+function closeDrawer() { $('drawer').classList.remove('on'); $('scrim').classList.remove('on'); $('drawer').setAttribute('aria-hidden', 'true'); }
+
+// ── Missing video ──
+let MISSING = [], missMode = 'lib';
+function buildMissing() {
+  const withVid = new Set(LIB.movies.filter(d => d.vc > 0).map(d => d._key));
+  const k4Vid = new Set(LIB.k4.filter(d => d.vc > 0).map(d => d._key));
+  const by = {};
+  LIB.movies.forEach(d => {
+    if (d.vc > 0 || withVid.has(d._key) || /\.(nfo|jpg|png|txt)$/i.test(d.n) || d.n.startsWith('__Marker')) return;
+    (by[d._key] ||= { t: d.t, y: d.y, folders: new Set(), k4: k4Vid.has(d._key) }).folders.add(d.f);
+  });
+  MISSING = Object.values(by).map(m => { const lib = [...m.folders].filter(f => f !== '__Tier Trash'); return { ...m, lib, trashOnly: !lib.length }; })
+    .sort((a, b) => a.t.localeCompare(b.t));
+}
+function renderMissing() {
+  const libN = MISSING.filter(m => !m.trashOnly).length, trN = MISSING.length - libN, k4N = MISSING.filter(m => m.k4).length;
+  $('missLibN').textContent = libN; $('missTrashN').textContent = trN;
+  $('missSub').textContent = `${fmtN(MISSING.length)} titles with no video file · ${fmtN(k4N)} have a 4K copy · click one to find it in the reel`;
+  $('missLib').setAttribute('aria-pressed', missMode === 'lib'); $('missTrash').setAttribute('aria-pressed', missMode === 'trash');
+  const list = MISSING.filter(m => missMode === 'lib' ? !m.trashOnly : m.trashOnly);
+  const groups = {};
+  list.forEach(m => (missMode === 'lib' ? m.lib : ['__Tier Trash']).forEach(f => (groups[f] ||= []).push(m)));
+  const order = FOLDERS.filter(f => groups[f]);
+  $('missGrid').innerHTML = order.length ? order.map(f => `<div class="missgroup"><h4><i style="background:${colorOf(groupOf[f])}"></i>${esc(FOLDER_LABEL[f])} · ${groups[f].length}</h4>${
+    groups[f].map(m => `<button type="button" class="missitem" data-t="${esc(m.t)}"><span>${esc(m.t)}<small>${m.y ?? ''}</small></span>${m.k4 ? '<em>4K</em>' : ''}</button>`).join('')}</div>`).join('')
+    : '<div class="empty">Every title in this view has a video file.</div>';
+  $('missGrid').querySelectorAll('.missitem').forEach(b => b.addEventListener('click', () => {
+    if (MODE !== 'movies') setMode('movies');
+    resetState(false); state.q = b.dataset.t.toLowerCase(); $('q').value = b.dataset.t; apply();
+    document.querySelector('.tablebox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+}
+$('missLib').addEventListener('click', () => { missMode = 'lib'; renderMissing(); });
+$('missTrash').addEventListener('click', () => { missMode = 'trash'; renderMissing(); });
+
+// ── Boot ──
+const fixYear = d => { const m = d.n.match(/\(((?:19|20)\d{2})\)/) || d.n.match(/ - ((?:19|20)\d{2}) - /) || d.n.match(/[ .]((?:19|20)\d{2})[ .]/); const y = m ? +m[1] : d.y; return y && y >= 1895 && y <= 2027 ? y : null; };
+const keyOf = d => (d.t || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '') + '|' + (d.y || '');
+const prep = (rows, k4) => rows.map((d, i) => {
+  const o = { ...d, g: Array.isArray(d.g) ? d.g : (d.g ? [d.g] : []), _i: i };
+  o.y = fixYear(o); o._key = keyOf(o);
+  o._q = [o.t, o.n, o.d, o.st, o.p, o.g.join(' ')].join(' ').toLowerCase();
+  return o;
+});
+const getJson = u => fetch(u).then(r => { if (!r.ok) throw new Error(`${u} ${r.status}`); return r.json(); });
+// Marquee (and its email export) embeds the data; the standalone page fetches it.
+const embedded = id => { const el = document.getElementById(id); return el ? JSON.parse(el.textContent || 'null') : null; };
+const META = embedded('d-meta') || {};
+const dataReady = embedded('d-movies')
+  ? Promise.resolve([[...embedded('d-movies'), ...(embedded('d-missing') || [])], embedded('d-4k') || []])
+  : Promise.all([getJson('library.json'), getJson('library-4k.json').catch(() => [])]);
+if (META.generatedAt) $('heroEyebrow').dataset.generated = new Date(META.generatedAt).toLocaleString();
+dataReady.then(([mv, k4]) => {
+  LIB.movies = prep(mv); LIB.k4 = prep(k4);
+  // Cross-reference: prefer the copy that holds a video, and Favorites/tiers over Trash.
+  const rank = f => f === '__Tier Trash' ? 9 : FOLDERS.indexOf(f);
+  const byKey = {}; LIB.movies.forEach(d => { if (!d.vc) return; const c = byKey[d._key]; if (!c || rank(d.f) < rank(c.f)) byKey[d._key] = d; });
+  const k4Keys = new Set(LIB.k4.map(d => d._key));
+  LIB.movies.forEach(d => { d.fx = d.f; d.k4 = k4Keys.has(d._key); });
+  LIB.k4.forEach(d => { const m = byKey[d._key]; d.also = m ? m.f : null; d.fx = d.also || '4K only'; });
+  $('cntMovies').textContent = fmtN(LIB.movies.length); $('cnt4k').textContent = fmtN(LIB.k4.length);
+  $('lib4k').hidden = !LIB.k4.length;
+  buildMissing(); renderMissing();
+  bindControls(); setMode(location.hash === '#4k' && LIB.k4.length ? 'k4' : 'movies', false);
+}).catch(err => { $('heroLine').textContent = `The library data did not load (${err.message}).`; });
+})();
+</script>

@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import * as initial from './migrations/001_initial.js'
 import * as featurePermissions from './migrations/002_feature_permissions.js'
+import * as mediaHistory from './migrations/003_media_history.js'
 
-const migrations = [initial, featurePermissions]
+const migrations = [initial, featurePermissions, mediaHistory]
 export const SCHEMA_VERSION = migrations.at(-1)!.version
 
 const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex')

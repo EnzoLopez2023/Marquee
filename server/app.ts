@@ -14,6 +14,7 @@ import plexRoutes from './routes/plex.js'
 import { createPlexDuplicatesRouter } from './routes/plexDuplicates.js'
 import { createSonarrRouter } from './routes/sonarr.js'
 import tautulliRoutes from './routes/tautulli.js'
+import { createVaultRouter, SCHEDULED_SNAPSHOT_INTERVAL_MS } from './routes/vault.js'
 import { config } from './config.js'
 import { plexTlsMode } from './domain/media/plexTls.js'
 
@@ -72,6 +73,9 @@ export function createApp(handle: DatabaseHandle) {
     }
     return auth.requireFeature('plex-command-center')(req, res, next)
   })
+  // The Vault and file history list NAS paths, so they need the same access as the duplicates scan.
+  app.use(['/api/vault', '/api/history'], auth.requireRole('duplicate_delete'))
+  app.use(['/api/vault', '/api/history'], auth.requireFeature('plex-command-center'))
   app.use('/api/tautulli', auth.requireFeature('plex-command-center'))
   app.use('/api/movie', auth.requireFeature('plex-library'))
   app.use('/api/plex', (req, res, next) => {
@@ -97,10 +101,21 @@ export function createApp(handle: DatabaseHandle) {
   app.use(createSonarrRouter(handle.db))
   app.use(plexRoutes)
   app.use(tautulliRoutes)
+  const vault = createVaultRouter(handle.db)
   app.use(createPlexDuplicatesRouter(handle.db, {
     assert: () => handle.assertInstanceLease(),
     onLost: (listener) => handle.onInstanceLeaseLost(listener),
-  }))
+  }, () => vault.history.backfillMarqueeDeletes()))
+  app.use(vault.router)
+  if (process.env.NODE_ENV === 'production') {
+    // Keep the file history current even when nobody opens the Vault.
+    const snapshot = () => {
+      try { handle.assertInstanceLease() } catch { return }
+      vault.scan(true).catch((error) => console.error('Scheduled history snapshot failed:', error))
+    }
+    setTimeout(snapshot, 2 * 60_000).unref()
+    setInterval(snapshot, SCHEDULED_SNAPSHOT_INTERVAL_MS).unref()
+  }
   app.use(playlistCreatorRoutes)
   app.use(createAuditRouter(repositories))
   app.use(createAdminRouter(handle.db, repositories, auth.requireRole('admin')))

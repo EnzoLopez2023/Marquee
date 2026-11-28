@@ -69,7 +69,8 @@ export default function DeleteConfirmModal({
       })
       const data = await resp.json()
       if (!resp.ok) {
-        setServerError(apiErrorMessage(data, `Delete failed (HTTP ${resp.status})`))
+        const reasons = Array.isArray(data?.reasons) ? data.reasons.filter((reason: unknown) => typeof reason === 'string') : []
+        setServerError([apiErrorMessage(data, `Delete failed (HTTP ${resp.status})`), ...reasons].join(' '))
         setSubmitting(false)
         return
       }

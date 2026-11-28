@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import Database from 'better-sqlite3'
 import * as initial from './migrations/001_initial.js'
 import * as featurePermissions from './migrations/002_feature_permissions.js'
+import * as mediaHistory from './migrations/003_media_history.js'
 
 export interface SchemaObjectIdentity {
   type: 'table' | 'index' | 'trigger'
@@ -30,6 +31,7 @@ export function schemaObjectManifest(db: Database.Database): SchemaObjectIdentit
 const expectedDatabase = new Database(':memory:')
 expectedDatabase.exec(initial.sql)
 expectedDatabase.exec(featurePermissions.sql)
+expectedDatabase.exec(mediaHistory.sql)
 export const EXPECTED_SCHEMA_OBJECTS = schemaObjectManifest(expectedDatabase)
 expectedDatabase.close()
 

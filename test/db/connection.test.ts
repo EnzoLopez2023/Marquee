@@ -19,7 +19,7 @@ describe('SQLite authority', () => {
     try {
       expect(handle.db.pragma('journal_mode', { simple: true })).toBe('delete')
       expect(handle.db.pragma('foreign_keys', { simple: true })).toBe(1)
-      expect(handle.schemaVersion).toBe(2)
+      expect(handle.schemaVersion).toBe(3)
       handle.db.prepare(`
         INSERT INTO plex_action_log(ts, action, status) VALUES (?, ?, ?)
       `).run(Date.now(), 'scan', 'success')

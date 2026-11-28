@@ -1,0 +1,101 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { createMediaHistory } from '../../server/domain/history/mediaHistory.js'
+import { collectPlexFiles, splitLibraryPath, titleKeyOf } from '../../server/domain/history/plexFiles.js'
+import { buildVaultRows } from '../../server/routes/vault.js'
+import { temporaryDatabase } from '../helpers.js'
+
+const item = (ratingKey: string, title: string, year: number, file: string, size: number, guid = `plex://movie/${title}`) => ({
+  ratingKey, guid, title, year, duration: 7_200_000,
+  Media: [{ id: `m${ratingKey}`, videoResolution: '1080', duration: 7_200_000, Part: [{ id: `p${ratingKey}`, file, size }] }],
+})
+const filesFrom = (...items: any[]) => collectPlexFiles([{ section: { key: '1', title: 'Movies' }, metadata: items }])
+
+const handles: Array<ReturnType<typeof temporaryDatabase>> = []
+const setup = () => {
+  const handle = temporaryDatabase()
+  handles.push(handle)
+  return { db: handle.db, history: createMediaHistory(handle.db) }
+}
+afterEach(() => { while (handles.length) handles.pop()!.cleanup() })
+
+const events = (db: any) => db.prepare('SELECT event, source, file_path, previous_path, detail FROM media_file_events ORDER BY id').all()
+
+describe('file paths', () => {
+  it('splits library paths into root, folder and movie folder', () => {
+    expect(splitLibraryPath('P:\\Movies\\_MCU\\Ant-Man (2015)\\Ant-Man.mkv'))
+      .toEqual({ root: 'Movies', topFolder: '_MCU', folderName: 'Ant-Man (2015)', isLooseFile: false })
+    expect(splitLibraryPath('P:\\Movies\\__Main\\Loose (2020).mkv'))
+      .toMatchObject({ topFolder: '__Main', folderName: 'Loose (2020).mkv', isLooseFile: true })
+    expect(splitLibraryPath('P:\\4K\\Dune (2021) (2160p)\\Dune.mkv')).toMatchObject({ root: '4K', folderName: 'Dune (2021) (2160p)' })
+    expect(splitLibraryPath('R:\\Emma. (2020)\\Emma. (2020).mkv')).toMatchObject({ root: 'R:', topFolder: 'R:', folderName: 'Emma. (2020)' })
+  })
+
+  it('builds stable title keys', () => {
+    expect(titleKeyOf('The Crow', 1994)).toBe(titleKeyOf('crow', '1994'))
+    expect(titleKeyOf('Avengers: Endgame', 2019)).toBe('avengersendgame|2019')
+  })
+})
+
+describe('media history', () => {
+  it('records a first scan, then moves, removals and returns', () => {
+    const { db, history } = setup()
+    const endgame = item('1', 'Avengers: Endgame', 2019, 'P:\\Movies\\__Main\\Avengers Endgame (2019)\\a.mkv', 9_000)
+    const crow = item('2', 'The Crow', 1994, 'P:\\Movies\\__Main\\The Crow (1994)\\c.mkv', 5_000)
+    expect(history.recordSnapshot(filesFrom(endgame, crow), { now: 1_000 })).toMatchObject({ added: 2, status: 'success' })
+    expect(events(db).every((row: any) => row.detail === 'first history scan')).toBe(true)
+
+    const moved = item('1', 'Avengers: Endgame', 2019, 'P:\\Movies\\_MCU\\Avengers Endgame (2019)\\a.mkv', 9_000)
+    expect(history.recordSnapshot(filesFrom(moved, crow), { now: 2_000 })).toMatchObject({ moved: 1, added: 0, removed: 0 })
+    expect(events(db).at(-1)).toMatchObject({
+      event: 'moved',
+      previous_path: 'P:\\Movies\\__Main\\Avengers Endgame (2019)\\a.mkv',
+      file_path: 'P:\\Movies\\_MCU\\Avengers Endgame (2019)\\a.mkv',
+    })
+
+    expect(history.recordSnapshot(filesFrom(moved), { now: 3_000 })).toMatchObject({ removed: 1 })
+    expect(history.missingTitles().map((row: any) => row.title)).toEqual(['The Crow'])
+
+    expect(history.recordSnapshot(filesFrom(moved, crow), { now: 4_000 })).toMatchObject({ returned: 1 })
+    expect(history.missingTitles()).toEqual([])
+  })
+
+  it('never marks files gone from a partial or suspiciously small scan', () => {
+    const { db, history } = setup()
+    const many = Array.from({ length: 10 }, (_, index) =>
+      item(String(index + 1), `Movie ${index}`, 2000 + index, `P:\\Movies\\_Tier1\\Movie ${index}\\m.mkv`, 1_000 + index))
+    history.recordSnapshot(filesFrom(...many), { now: 1 })
+
+    expect(history.recordSnapshot(filesFrom(...many.slice(0, 9)), { now: 2, complete: false }))
+      .toMatchObject({ removed: 0, status: 'skipped' })
+    expect(history.recordSnapshot(filesFrom(...many.slice(0, 3)), { now: 3 }))
+      .toMatchObject({ removed: 0, status: 'skipped' })
+    expect((db.prepare(`SELECT COUNT(*) AS n FROM media_files WHERE status = 'gone'`).get() as any).n).toBe(0)
+  })
+
+  it('copies Marquee duplicate deletes into the trail exactly once', () => {
+    const { db, history } = setup()
+    db.prepare(`
+      INSERT INTO plex_action_log (correlation_id, ts, action, status, title, year, file_path, file_size, kept_file_path)
+      VALUES ('c-1', 1748200000000, 'delete', 'success', 'Avengers: Endgame', 2019,
+              'P:\\Movies\\_Archive Movies\\Avengers Endgame (2019)\\a.mkv', 3000, 'P:\\Movies\\_MCU\\Avengers Endgame (2019)\\b.mkv')
+    `).run()
+    history.recordSnapshot([], { now: 5 })
+    history.recordSnapshot([], { now: 6 })
+    const deleted = events(db).filter((row: any) => row.event === 'deleted')
+    expect(deleted).toHaveLength(1)
+    expect(JSON.parse(deleted[0].detail).keptFilePath).toContain('_MCU')
+    expect(history.missingTitles().map((row: any) => row.title)).toEqual(['Avengers: Endgame'])
+  })
+})
+
+describe('vault rows', () => {
+  it('puts P:\\4K files in the 4K list and keeps the real path', () => {
+    const files = filesFrom(
+      item('1', 'Dune', 2021, 'P:\\4K\\Dune (2021) (2160p)\\Dune.mkv', 50_000),
+      item('2', 'Dune', 2021, 'P:\\Movies\\_Tier1\\Dune (2021) (1080p)\\Dune.mkv', 10_000),
+    )
+    const { movies, k4 } = buildVaultRows(files, new Map())
+    expect(k4).toHaveLength(1)
+    expect(movies[0]).toMatchObject({ f: '_Tier1', n: 'Dune (2021) (1080p)', vc: 1, path: 'P:\\Movies\\_Tier1\\Dune (2021) (1080p)\\Dune.mkv' })
+  })
+})

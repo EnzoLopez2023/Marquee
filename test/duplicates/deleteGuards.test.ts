@@ -141,6 +141,20 @@ describe('six duplicate deletion guards', () => {
     expect(plexFetch).not.toHaveBeenCalled()
   })
 
+  it('guard 5b refuses to delete when the files look like different movies', async () => {
+    const target = 'R:\\Jackass Presents Bad Grandpa (2013) (92 min)\\Jackass Presents Bad Grandpa (2013).mkv'
+    const keeper = 'O:\\Sucker Punch (2011)\\Sucker Punch (2011).mkv'
+    plexJson
+      .mockResolvedValueOnce({ MediaContainer: { Metadata: [metadata('1', '10', target)] } })
+      .mockResolvedValueOnce({ MediaContainer: { Metadata: [metadata('2', '20', keeper)] } })
+    const result = await request({ ...body, expectedFilePath: target, keeperFilePath: keeper })
+    expect(result.status).toBe(409)
+    expect(result.data.code).toBe('NOT_SAME_MOVIE')
+    expect(result.data.reasons.length).toBeGreaterThan(0)
+    expect(result.audits[0].status).toBe('verify_failed')
+    expect(plexFetch).not.toHaveBeenCalled()
+  })
+
   it('guard 5 rejects disabled server deletion', async () => {
     plexJson
       .mockResolvedValueOnce({ MediaContainer: { Metadata: [metadata('1', '10', '/delete.mkv')] } })
