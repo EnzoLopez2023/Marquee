@@ -30,6 +30,20 @@ describe('file paths', () => {
     expect(splitLibraryPath('R:\\Emma. (2020)\\Emma. (2020).mkv')).toMatchObject({ root: 'R:', topFolder: 'R:', folderName: 'Emma. (2020)' })
   })
 
+  it('reads Windows long-path prefixed files like normal paths', () => {
+    expect(splitLibraryPath('\\\\?\\P:\\Movies\\_Nino\'s Favorites\\The Dark Knight Rises (2012) (1080p)\\tdkr.mkv'))
+      .toEqual({ root: 'Movies', topFolder: '_Nino\'s Favorites', folderName: 'The Dark Knight Rises (2012) (1080p)', isLooseFile: false })  })
+
+  it('gives each long-path movie its own Vault row', () => {
+    const files = filesFrom(
+      item('1', 'The Dark Knight Rises', 2012, '\\\\?\\P:\\Movies\\_Nino\'s Favorites\\The Dark Knight Rises (2012) (1080p)\\a.mkv', 17_000),
+      item('2', 'Heat', 1995, '\\\\?\\P:\\Movies\\_Tier1\\Heat (1995) (1080p)\\b.mkv', 9_000),
+    )
+    const { movies } = buildVaultRows(files, new Map())
+    expect(movies).toHaveLength(2)
+    expect(movies.find((row: any) => row.t === 'Heat')).toMatchObject({ f: '_Tier1', b: 9_000, vc: 1 })
+  })
+
   it('builds stable title keys', () => {
     expect(titleKeyOf('The Crow', 1994)).toBe(titleKeyOf('crow', '1994'))
     expect(titleKeyOf('Avengers: Endgame', 2019)).toBe('avengersendgame|2019')

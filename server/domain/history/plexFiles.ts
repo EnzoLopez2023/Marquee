@@ -48,7 +48,9 @@ export function titleKeyOf(title: unknown, year: unknown) {
 
 /** P:\Movies\_MCU\Ant-Man (2015)\file.mkv -> root Movies, top folder _MCU, folder Ant-Man (2015). */
 export function splitLibraryPath(filePath: string) {
-  const segments = filePath.split(/[\\/]+/).filter(Boolean)
+  // Plex reports very long paths with the Windows long-path prefix: \\?\P:\Movies\...
+  const plainPath = filePath.replace(/^[\\/]{2}[?.][\\/]/, '')
+  const segments = plainPath.split(/[\\/]+/).filter(Boolean)
   const fileName = segments[segments.length - 1] || filePath
   const drive = /^[a-z]:$/i.test(segments[0] || '') ? segments.shift()! : ''
   // Movies sitting straight on a drive (R:\Film (2020)\film.mkv) belong to the drive itself.
