@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { createDeliveryQueue } from '../agentDelivery.mjs'
 
-const AGENT_BUILD = 3
+const AGENT_BUILD = 4
 const SNAPSHOT_SCHEMA = 1
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CONFIG_PATH = join(HERE, 'sonarr-agent.config.json')
@@ -559,7 +559,6 @@ export async function collectFull(config, previousData = {}, previousDiagnostics
     ['importListExclusions', '/api/v3/importlistexclusion/paged', () => paged(config, '/api/v3/importlistexclusion/paged', {}, 10_000)],
     ['indexerFlags', '/api/v3/indexerflag', () => sonarrGet(config, '/api/v3/indexerflag')],
     ['languages', '/api/v3/language', () => sonarrGet(config, '/api/v3/language')],
-    ['languageProfiles', '/api/v3/languageprofile', () => sonarrGet(config, '/api/v3/languageprofile')],
     ['qualityDefinitions', '/api/v3/qualitydefinition', () => sonarrGet(config, '/api/v3/qualitydefinition')],
     ['qualityDefinitionLimits', '/api/v3/qualitydefinition/limits', () => sonarrGet(config, '/api/v3/qualitydefinition/limits')],
     ['qualityProfiles', '/api/v3/qualityprofile', () => sonarrGet(config, '/api/v3/qualityprofile')],
@@ -579,7 +578,6 @@ export async function collectFull(config, previousData = {}, previousDiagnostics
     ['metadataSchemas', '/api/v3/metadata/schema', () => sonarrGet(config, '/api/v3/metadata/schema'), (rows) => rows.map(sanitizedSchema)],
     ['customFormatSchema', '/api/v3/customformat/schema', () => sonarrGet(config, '/api/v3/customformat/schema')],
     ['qualityProfileSchema', '/api/v3/qualityprofile/schema', () => sonarrGet(config, '/api/v3/qualityprofile/schema')],
-    ['languageProfileSchema', '/api/v3/languageprofile/schema', () => sonarrGet(config, '/api/v3/languageprofile/schema')],
     ['mediaManagementConfig', '/api/v3/config/mediamanagement', () => sonarrGet(config, '/api/v3/config/mediamanagement'), (row) => selectedConfig(row, [
       'autoUnmonitorPreviouslyDownloadedEpisodes', 'recycleBin', 'recycleBinCleanupDays',
       'downloadPropersAndRepacks', 'createEmptySeriesFolders', 'deleteEmptyFolders',
