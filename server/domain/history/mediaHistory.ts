@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import { pathKeyOf, splitLibraryPath, titleKeyOf, type PlexFileRecord } from './plexFiles.js'
+import { isUntrackedPath, pathKeyOf, splitLibraryPath, titleKeyOf, type PlexFileRecord } from './plexFiles.js'
 
 export interface SnapshotOptions {
   now?: number
@@ -145,7 +145,9 @@ export function createMediaHistory(db: Database.Database) {
     try {
       db.transaction(() => {
         backfillMarqueeDeletes()
-        const present = new Map((presentRows.all() as FileRow[]).map((row) => [row.path_key, row]))
+        // Files in untracked roots (3D, Sandbox) are left alone rather than reported as removed.
+        const present = new Map((presentRows.all() as FileRow[])
+          .filter((row) => !isUntrackedPath(row.file_path)).map((row) => [row.path_key, row]))
         const firstScan = present.size === 0
           && !(db.prepare('SELECT 1 FROM media_files LIMIT 1').get())
         const seen = new Set<string>()

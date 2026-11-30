@@ -54,7 +54,8 @@ export function splitLibraryPath(filePath: string) {
   const fileName = segments[segments.length - 1] || filePath
   const drive = /^[a-z]:$/i.test(segments[0] || '') ? segments.shift()! : ''
   // Movies sitting straight on a drive (R:\Film (2020)\film.mkv) belong to the drive itself.
-  if (drive && segments.length <= 2) {
+  // A yearless folder there is a library root holding loose files (P:\3D\film.mkv), not a movie.
+  if (drive && (segments.length < 2 || (segments.length === 2 && /\b(19|20)\d{2}\b/.test(segments[0]!)))) {
     return { root: drive, topFolder: drive, folderName: segments.length === 2 ? segments[0]! : fileName, isLooseFile: segments.length < 2 }
   }
   const root = segments[0] || drive || ''
@@ -67,6 +68,11 @@ export function splitLibraryPath(filePath: string) {
   const isLooseFile = underRoot.length <= 1
   return { root, topFolder: root, folderName: isLooseFile ? fileName : underRoot[0]!, isLooseFile }
 }
+
+/** Library roots Marquee never tracks or reports on: the 3D and Sandbox folders. */
+export const UNTRACKED_ROOTS = new Set(['3d', 'sandbox'])
+export const isUntrackedPath = (filePath: string | null | undefined) =>
+  !!filePath && UNTRACKED_ROOTS.has(splitLibraryPath(String(filePath)).root.toLowerCase())
 
 const tags = (value: unknown) => Array.isArray(value)
   ? value.map((item: any) => String(item?.tag || '').trim()).filter(Boolean)
@@ -83,7 +89,7 @@ export function collectPlexFiles(sectionResults: Array<{ section: any; metadata:
       if (!item?.title) continue
       for (const media of item.Media || []) {
         for (const part of media.Part || []) {
-          if (!part?.file) continue
+          if (!part?.file || isUntrackedPath(String(part.file))) continue
           const pathKey = pathKeyOf(String(part.file))
           const existing = files.get(pathKey)
           const libraryTitle = String(section?.title || '')

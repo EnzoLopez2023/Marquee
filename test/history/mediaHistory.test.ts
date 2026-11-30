@@ -28,6 +28,34 @@ describe('file paths', () => {
       .toMatchObject({ topFolder: '__Main', folderName: 'Loose (2020).mkv', isLooseFile: true })
     expect(splitLibraryPath('P:\\4K\\Dune (2021) (2160p)\\Dune.mkv')).toMatchObject({ root: '4K', folderName: 'Dune (2021) (2160p)' })
     expect(splitLibraryPath('R:\\Emma. (2020)\\Emma. (2020).mkv')).toMatchObject({ root: 'R:', topFolder: 'R:', folderName: 'Emma. (2020)' })
+    // Loose files straight in a library root are their own movies, not one folder named after the root.
+    expect(splitLibraryPath('P:\\4K\\By.Any.Means.2026.2160p.mkv'))
+      .toEqual({ root: '4K', topFolder: '4K', folderName: 'By.Any.Means.2026.2160p.mkv', isLooseFile: true })
+  })
+
+  it('gives each loose file in a library root its own Vault row', () => {
+    const loose = (key: string, title: string, file: string, size: number) => ({ ratingKey: key, title, year: 2026,
+      Media: [{ id: `m${key}`, videoResolution: '4k', Part: [{ id: `p${key}`, file, size }] }] })
+    const files = collectPlexFiles([{ section: { key: '9', title: '4K' }, metadata: [
+      loose('1', 'By Any Means', 'P:\\4K\\By.Any.Means.2026.2160p.mkv', 11_000),
+      loose('2', 'Resident Evil', 'P:\\4K\\Resident.Evil.2026.2160p.mkv', 10_000),
+    ] }])
+    const { k4 } = buildVaultRows(files, new Map())
+    expect(k4.map((row) => [row.t, row.f, row.b])).toEqual(expect.arrayContaining([
+      ['By Any Means', '4K', 11_000], ['Resident Evil', '4K', 10_000]]))
+    expect(k4).toHaveLength(2)
+  })
+
+  it('leaves the 3D and Sandbox folders out entirely', () => {
+    const one = (key: string, file: string) => ({ ratingKey: key, title: `T${key}`, year: 2019,
+      Media: [{ id: `m${key}`, Part: [{ id: `p${key}`, file, size: 1 }] }] })
+    const files = collectPlexFiles([{ section: { key: '1', title: 'Movies' }, metadata: [
+      one('1', 'P:\\3D\\Blade.Runner.2049.2017.3D.mkv'),
+      one('2', 'P:\\3D\\Aladdin 3D (2019) (1080p) (PG)\\aladdin.mkv'),
+      one('3', 'P:\\Sandbox\\Test (2020)\\test.mkv'),
+      one('4', 'P:\\Movies\\__Tier1\\Drive (2011)\\drive.mkv'),
+    ] }])
+    expect(files.map((file) => file.filePath)).toEqual(['P:\\Movies\\__Tier1\\Drive (2011)\\drive.mkv'])
   })
 
   it('reads Windows long-path prefixed files like normal paths', () => {

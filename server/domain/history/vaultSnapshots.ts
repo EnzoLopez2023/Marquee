@@ -1,6 +1,6 @@
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type Database from 'better-sqlite3'
-import { splitLibraryPath } from './plexFiles.js'
+import { isUntrackedPath, splitLibraryPath, UNTRACKED_ROOTS } from './plexFiles.js'
 
 // Daily Vault snapshots: the page data for recent days, folder counts and sizes for every
 // day, and the file events between two snapshots ("Tier 2 -1, Nino's Favorites +1: Heat moved").
@@ -39,6 +39,8 @@ export function folderStatsOf(payload: Pick<VaultPayload, 'movies' | 'k4'>) {
   }
   return stats
 }
+
+const untrackedFolder = (folder: string) => UNTRACKED_ROOTS.has(String(folder).toLowerCase())
 
 export function createVaultSnapshots(db: Database.Database, options: { timeZone: string }) {
   const { timeZone } = options
@@ -137,6 +139,7 @@ export function createVaultSnapshots(db: Database.Database, options: { timeZone:
   function series() {
     const out: Array<{ day: string; takenAt: number; folders: Record<string, [number, number, number]> }> = []
     for (const row of allStats.all() as any[]) {
+      if (untrackedFolder(row.folder)) continue
       let last = out[out.length - 1]
       if (!last || last.day !== row.day) { last = { day: row.day, takenAt: row.taken_at, folders: {} }; out.push(last) }
       last.folders[row.folder] = [row.titles, row.files, row.bytes]
@@ -149,8 +152,9 @@ export function createVaultSnapshots(db: Database.Database, options: { timeZone:
     const current = byDay.get(day) as any
     if (!current) return null
     const previous = previousComplete.get(day) as any
-    const now = new Map((statsFor.all(day) as any[]).map((row) => [row.folder, row]))
-    const before = new Map(previous ? (statsFor.all(previous.day) as any[]).map((row) => [row.folder, row]) : [])
+    const statsOf = (of: string) => (statsFor.all(of) as any[]).filter((row) => !untrackedFolder(row.folder))
+    const now = new Map(statsOf(day).map((row) => [row.folder, row]))
+    const before = new Map(previous ? statsOf(previous.day).map((row) => [row.folder, row]) : [])
     const folders = [...new Set([...now.keys(), ...before.keys()])].map((folder) => {
       const a = before.get(folder), b = now.get(folder)
       return {
@@ -170,8 +174,10 @@ export function createVaultSnapshots(db: Database.Database, options: { timeZone:
     const KIND: Record<string, string> = { added: 'added', returned: 'added', moved: 'moved', removed: 'gone', deleted: 'deleted' }
     const groups = new Map<string, any>()
     for (const row of rows) {
-      const kind = KIND[row.event]
-      if (!kind) continue
+      let kind = KIND[row.event]
+      if (!kind || isUntrackedPath(row.file_path)) continue
+      // Moved in from an untracked root (Sandbox -> Tier 1): to the Vault it is simply new.
+      if (kind === 'moved' && isUntrackedPath(row.previous_path)) kind = 'added'
       const to = kind === 'gone' || kind === 'deleted' ? null : vaultFolderOf(row.file_path)
       const from = kind === 'moved' ? vaultFolderOf(row.previous_path) : kind === 'added' ? null : vaultFolderOf(row.file_path)
       const key = `${kind}|${row.title_key || row.file_path}|${from}|${to}`
