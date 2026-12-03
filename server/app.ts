@@ -52,7 +52,11 @@ export function createApp(handle: DatabaseHandle) {
   ]
   app.use(sonarrAgentPaths, requireSonarrAgent)
   app.use(sonarrAgentPaths, express.json({ limit: '17mb' }))
-  const radarrAgentPaths = ['/api/radarr-agent/agent-check', '/api/radarr-agent/ingest']
+  const radarrAgentPaths = [
+    '/api/radarr-agent/agent-check',
+    '/api/radarr-agent/ingest',
+    '/api/radarr-agent/status',
+  ]
   app.use(radarrAgentPaths, requireRadarrAgent)
   app.use(radarrAgentPaths, express.json({ limit: '8mb' }))
   app.use(express.json({ limit: '2mb' }))
@@ -65,6 +69,7 @@ export function createApp(handle: DatabaseHandle) {
       || req.path === '/sonarr/agent-logs/ingest'
       || req.path === '/radarr-agent/agent-check'
       || req.path === '/radarr-agent/ingest'
+      || req.path === '/radarr-agent/status'
     ) return next()
     return auth.requireUser(req, res, next)
   })
@@ -84,7 +89,7 @@ export function createApp(handle: DatabaseHandle) {
   app.use(['/api/vault', '/api/history'], auth.requireFeature('plex-command-center'))
   app.use('/api/tautulli', auth.requireFeature('plex-command-center'))
   app.use('/api/radarr-agent', (req, res, next) => {
-    if (req.path === '/agent-check' || req.path === '/ingest') return next()
+    if (req.path === '/agent-check' || req.path === '/ingest' || req.path === '/status') return next()
     return auth.requireFeature('plex-command-center')(req, res, next)
   })
   app.use('/api/movie', auth.requireFeature('plex-library'))

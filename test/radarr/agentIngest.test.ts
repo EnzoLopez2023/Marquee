@@ -32,6 +32,15 @@ const run = (overrides: Record<string, unknown> = {}) => ({
     ],
     list_sync_level: 'disabled',
   },
+  downloads: {
+    observed_at: Date.now(), configured: true, connection_status: 'connected', dl_speed: 0, up_speed: 7418,
+    torrents: [{
+      name: 'The Mosquito Bowl 2026 1080p WEB-DL', category: 'radarr', state: 'uploading', progress: 100,
+      size_bytes: 2131170918, left_bytes: 0, eta_seconds: null, ratio: 0.004, added_at: '2026-12-03T16:04:56Z',
+      movie: 'The Mosquito Bowl (2026)', agent_pick: true,
+      hash: '6C8602D76BDDAC5F0A940808E6A98A5592ECB882', save_path: 'D:\\Torrents\\radarr',
+    }],
+  },
   api_key: 'should-never-be-stored',
   ...overrides,
 })
@@ -47,6 +56,9 @@ describe('Radarr agent run normalization', () => {
     expect(normalized.radarr.tracked[0]?.folder).toBe("_Nino's Favorites")
     expect(normalized.radarr.tracked[0]?.inCinemas).toBe('2026-12-15')
     expect(normalized.candidates[2]?.dest).toBe('')
+    expect(normalized.downloads?.torrents[0]).toMatchObject({ movie: 'The Mosquito Bowl (2026)', agentPick: true, etaSeconds: null })
+    expect(json).not.toContain('6C8602D7')
+    expect(json).not.toContain('Torrents')
   })
 
   it('keeps missing numbers empty instead of zero', () => {
@@ -67,12 +79,12 @@ describe('Radarr agent ingest', () => {
   it('authenticates, stores each run once, and serves overview and run detail', async () => {
     const handle = temporaryDatabase()
     const app = express()
-      .use(['/api/radarr-agent/agent-check', '/api/radarr-agent/ingest'], requireRadarrAgent)
+      .use(['/api/radarr-agent/agent-check', '/api/radarr-agent/ingest', '/api/radarr-agent/status'], requireRadarrAgent)
       .use(express.json({ limit: '8mb' }))
       .use(createRadarrAgentRouter(handle.db))
     try {
       await withServer(app, async (url) => {
-        const send = (body: unknown, token = 'radarr-test-token') => fetch(`${url}/api/radarr-agent/ingest`, {
+        const send = (body: unknown, token = 'radarr-test-token', path = 'ingest') => fetch(`${url}/api/radarr-agent/${path}`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
@@ -98,6 +110,31 @@ describe('Radarr agent ingest', () => {
         expect(body.run.candidates).toHaveLength(3)
         expect(body.run.radarr).toBeUndefined()
         expect((await fetch(`${url}/api/radarr-agent/runs/missing`)).status).toBe(404)
+        expect(overview.statusStale).toBe(false)
+        expect(overview.state.downloads.torrents[0].movie).toBe('The Mosquito Bowl (2026)')
+
+        // A status-only update refreshes Radarr and qBittorrent without adding a run,
+        // and keeps the list feed count it can't know.
+        const status = {
+          schema: 1,
+          observed_at: Date.now() + 1_000,
+          schedule: { next_run: '2026-12-05T11:00:00Z', interval_days: 3 },
+          radarr: {
+            tracked: [{ radarr_id: 18551, title: 'Dune: Part Three', year: 2026, has_file: false, queue: { status: 'downloading', progress: 42.5, time_left: '00:10:00' } }],
+            import_lists: [{ id: 12, name: 'Agent - TMDb Upcoming (feed only)', feed_count: null }],
+            list_sync_level: 'disabled',
+          },
+          downloads: { configured: true, connection_status: 'connected', torrents: [] },
+        }
+        expect((await send(status, 'wrong', 'status')).status).toBe(401)
+        expect((await send({ ...status, radarr: undefined }, undefined, 'status')).status).toBe(400)
+        expect((await send(status, undefined, 'status')).status).toBe(200)
+        const after = await (await fetch(`${url}/api/radarr-agent/overview`)).json() as any
+        expect(after.runs).toHaveLength(1)
+        expect(after.runId).toBe('2026-12-03T14-00-00Z-live')
+        expect(after.state.tracked[0].queue.progress).toBe(42.5)
+        expect(after.state.importLists[0].feedCount).toBe(3)
+        expect(after.state.downloads.torrents).toHaveLength(0)
       })
     } finally {
       handle.cleanup()

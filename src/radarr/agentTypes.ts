@@ -47,12 +47,44 @@ export interface ImportListInfo {
   feedCount: number | null;
 }
 
+export interface Torrent {
+  name: string;
+  category: string;
+  state: string;
+  progress: number | null;
+  sizeBytes: number | null;
+  leftBytes: number | null;
+  dlSpeed: number | null;
+  upSpeed: number | null;
+  etaSeconds: number | null;
+  ratio: number | null;
+  seeds: number | null;
+  peers: number | null;
+  addedAt: number | null;
+  completedAt: number | null;
+  movie: string;
+  agentPick: boolean;
+}
+
+export interface Downloads {
+  observedAt: number;
+  configured: boolean;
+  connectionStatus: string;
+  dlSpeed: number | null;
+  upSpeed: number | null;
+  dlSession: number | null;
+  upSession: number | null;
+  torrents: Torrent[];
+  error: string;
+}
+
 export interface AgentState {
   observedAt: number;
   tracked: TrackedMovie[];
   importLists: ImportListInfo[];
   listSyncLevel: string;
   schedule?: { nextRun: number | null; lastResult: string; intervalDays: number | null };
+  downloads?: Downloads | null;
 }
 
 export interface AgentOverview {
@@ -62,6 +94,7 @@ export interface AgentOverview {
   observedAt?: number;
   receivedAt?: number;
   stale?: boolean;
+  statusStale?: boolean;
   state?: AgentState;
   runs: AgentRunSummary[];
 }
@@ -169,4 +202,32 @@ export function eventLabel(type: string) {
     downloadIgnored: 'Ignored',
   };
   return labels[type] ?? type;
+}
+
+/** qBittorrent torrent states, grouped the way the Downloads tab shows them. */
+export function torrentStage(torrent: Torrent): { label: string; tone: SonarrTone; active: boolean } {
+  const state = torrent.state;
+  if (/^(error|missingFiles)$/.test(state)) return { label: state === 'missingFiles' ? 'Files missing' : 'Error', tone: 'bad', active: false };
+  if (state === 'stalledDL') return { label: 'Stalled', tone: 'warn', active: true };
+  if (/^(downloading|forcedDL|metaDL|forcedMetaDL|allocating)$/.test(state)) return { label: /meta/i.test(state) ? 'Getting metadata' : 'Downloading', tone: 'info', active: true };
+  if (/^(queuedDL|checkingDL|checkingResumeData|moving)$/.test(state)) return { label: state === 'moving' ? 'Moving' : state.startsWith('checking') ? 'Checking' : 'Queued', tone: 'neutral', active: true };
+  if (/^(pausedDL|stoppedDL)$/.test(state)) return { label: 'Paused', tone: 'neutral', active: true };
+  if (/^(uploading|forcedUP|stalledUP|queuedUP|checkingUP)$/.test(state)) return { label: 'Seeding', tone: 'good', active: false };
+  if (/^(pausedUP|stoppedUP)$/.test(state)) return { label: 'Done', tone: 'good', active: false };
+  return { label: state || 'Unknown', tone: 'neutral', active: false };
+}
+
+export function fmtSpeed(bytesPerSecond: number | null | undefined): string {
+  if (bytesPerSecond == null || !Number.isFinite(bytesPerSecond)) return '—';
+  if (bytesPerSecond < 1_000) return bytesPerSecond > 0 ? `${Math.round(bytesPerSecond)} B/s` : '0';
+  if (bytesPerSecond < 1_000_000) return `${Math.round(bytesPerSecond / 1_000)} KB/s`;
+  return `${(bytesPerSecond / 1_000_000).toFixed(1)} MB/s`;
+}
+
+export function fmtEta(seconds: number | null | undefined): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return '—';
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 3_600) return `${Math.round(seconds / 60)}m`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3_600)}h ${Math.round((seconds % 3_600) / 60)}m`;
+  return `${Math.round(seconds / 86_400)}d`;
 }

@@ -6,6 +6,7 @@ export const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/
 const MAX_CANDIDATES = 2_000
 const MAX_TRACKED = 2_000
 const MAX_LISTS = 100
+const MAX_TORRENTS = 1_000
 const DESTINATIONS = new Set(['tier1', 'tier2', 'favorites'])
 const DECISIONS = new Set(['add', 'ADDED', 'FAILED', 'below threshold', 'deferred', 'skip'])
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -98,6 +99,46 @@ export interface ImportListInfo {
   feedCount: number | null
 }
 
+export interface Torrent {
+  name: string
+  category: string
+  state: string
+  progress: number | null
+  sizeBytes: number | null
+  leftBytes: number | null
+  dlSpeed: number | null
+  upSpeed: number | null
+  etaSeconds: number | null
+  ratio: number | null
+  seeds: number | null
+  peers: number | null
+  addedAt: number | null
+  completedAt: number | null
+  movie: string
+  agentPick: boolean
+}
+
+export interface Downloads {
+  observedAt: number
+  configured: boolean
+  connectionStatus: string
+  dlSpeed: number | null
+  upSpeed: number | null
+  dlSession: number | null
+  upSession: number | null
+  torrents: Torrent[]
+  error: string
+}
+
+export interface RadarrState {
+  observedAt: number
+  tracked: TrackedMovie[]
+  importLists: ImportListInfo[]
+  listSyncLevel: string
+}
+
+export interface Schedule { nextRun: number | null; lastResult: string; intervalDays: number | null }
+
 export interface AgentRun {
   schema: 1
   runId: string
@@ -114,15 +155,112 @@ export interface AgentRun {
     tag: string
   }
   sources: { discover: number | null; franchise: number | null; lookupFailures: number | null }
-  schedule: { nextRun: number | null; lastResult: string; intervalDays: number | null }
+  schedule: Schedule
   candidates: AgentCandidate[]
-  radarr: {
-    observedAt: number
-    tracked: TrackedMovie[]
-    importLists: ImportListInfo[]
-    listSyncLevel: string
-  }
+  radarr: RadarrState
+  downloads: Downloads | null
   error: string
+}
+
+/** A status-only update: Radarr and qBittorrent as they are now, sent between runs. */
+export interface AgentStatus {
+  observedAt: number
+  schedule: Schedule
+  radarr: RadarrState
+  downloads: Downloads | null
+  error: string
+}
+
+function normalizeSchedule(schedule: any): Schedule {
+  return {
+    nextRun: instant(schedule?.next_run),
+    lastResult: text(schedule?.last_result, 80),
+    intervalDays: int(schedule?.interval_days),
+  }
+}
+
+function normalizeRadarrState(radarr: any, fallbackObservedAt: number): RadarrState {
+  return {
+    observedAt: instant(radarr?.observed_at) ?? fallbackObservedAt,
+    tracked: list(radarr?.tracked, MAX_TRACKED).map((m: any): TrackedMovie => ({
+      radarrId: int(m?.radarr_id),
+      tmdbId: int(m?.tmdb_id),
+      title: text(m?.title),
+      year: int(m?.year),
+      folder: folder(m?.folder),
+      status: text(m?.status, 40),
+      monitored: bool(m?.monitored),
+      hasFile: bool(m?.has_file),
+      isAvailable: bool(m?.is_available),
+      inCinemas: day(m?.in_cinemas),
+      digitalRelease: day(m?.digital_release),
+      physicalRelease: day(m?.physical_release),
+      added: day(m?.added),
+      sizeBytes: int(m?.size_bytes),
+      quality: text(m?.quality, 60),
+      queue: m?.queue && typeof m.queue === 'object'
+        ? {
+            status: text(m.queue.status, 40),
+            progress: num(m.queue.progress),
+            timeLeft: text(m.queue.time_left, 40),
+          }
+        : null,
+      lastEvent: m?.last_event && typeof m.last_event === 'object'
+        ? {
+            type: text(m.last_event.type, 40),
+            date: day(m.last_event.date),
+            source: text(m.last_event.source, 240),
+          }
+        : null,
+    })),
+    importLists: list(radarr?.import_lists, MAX_LISTS).map((l: any): ImportListInfo => ({
+      id: int(l?.id),
+      name: text(l?.name, 120),
+      type: text(l?.type, 80),
+      listType: text(l?.list_type, 60),
+      enabled: bool(l?.enabled),
+      autoAdd: bool(l?.auto_add),
+      searchOnAdd: bool(l?.search_on_add),
+      folder: folder(l?.folder),
+      qualityProfile: text(l?.quality_profile, 80),
+      minimumAvailability: text(l?.minimum_availability, 40),
+      feedCount: int(l?.feed_count),
+    })),
+    listSyncLevel: text(radarr?.list_sync_level, 40),
+  }
+}
+
+// Torrent names are kept, but save paths, hashes, trackers and magnet links are never read.
+function normalizeDownloads(downloads: any, fallbackObservedAt: number): Downloads | null {
+  if (!downloads || typeof downloads !== 'object') return null
+  return {
+    observedAt: instant(downloads.observed_at) ?? fallbackObservedAt,
+    configured: bool(downloads.configured),
+    connectionStatus: text(downloads.connection_status, 40),
+    dlSpeed: int(downloads.dl_speed),
+    upSpeed: int(downloads.up_speed),
+    dlSession: int(downloads.dl_session),
+    upSession: int(downloads.up_session),
+    torrents: list(downloads.torrents, MAX_TORRENTS).map((t: any): Torrent => ({
+      name: text(t?.name, 300),
+      category: text(t?.category, 80),
+      state: text(t?.state, 40),
+      progress: num(t?.progress),
+      sizeBytes: int(t?.size_bytes),
+      leftBytes: int(t?.left_bytes),
+      dlSpeed: int(t?.dl_speed),
+      upSpeed: int(t?.up_speed),
+      etaSeconds: int(t?.eta_seconds),
+      ratio: num(t?.ratio),
+      seeds: int(t?.seeds),
+      peers: int(t?.peers),
+      addedAt: instant(t?.added_at),
+      completedAt: instant(t?.completed_at),
+      movie: text(t?.movie, 200),
+      agentPick: bool(t?.agent_pick),
+    })),
+    error: text(downloads.error, 500),
+  }
 }
 
 export function normalizeAgentRun(body: any): AgentRun {
@@ -137,8 +275,6 @@ export function normalizeAgentRun(body: any): AgentRun {
 
   const settings = body.settings ?? {}
   const sources = body.sources ?? {}
-  const schedule = body.schedule ?? {}
-  const radarr = body.radarr ?? {}
 
   return {
     schema: 1,
@@ -160,11 +296,7 @@ export function normalizeAgentRun(body: any): AgentRun {
       franchise: int(sources.franchise),
       lookupFailures: int(sources.lookup_failures),
     },
-    schedule: {
-      nextRun: instant(schedule.next_run),
-      lastResult: text(schedule.last_result, 80),
-      intervalDays: int(schedule.interval_days),
-    },
+    schedule: normalizeSchedule(body.schedule),
     candidates: list(body.candidates, MAX_CANDIDATES).map((c: any): AgentCandidate => ({
       tmdbId: int(c?.tmdb_id),
       title: text(c?.title),
@@ -180,54 +312,22 @@ export function normalizeAgentRun(body: any): AgentRun {
       why: text(c?.why, 500),
       radarrId: int(c?.radarr_id),
     })),
-    radarr: {
-      observedAt: instant(radarr.observed_at) ?? finishedAt,
-      tracked: list(radarr.tracked, MAX_TRACKED).map((m: any): TrackedMovie => ({
-        radarrId: int(m?.radarr_id),
-        tmdbId: int(m?.tmdb_id),
-        title: text(m?.title),
-        year: int(m?.year),
-        folder: folder(m?.folder),
-        status: text(m?.status, 40),
-        monitored: bool(m?.monitored),
-        hasFile: bool(m?.has_file),
-        isAvailable: bool(m?.is_available),
-        inCinemas: day(m?.in_cinemas),
-        digitalRelease: day(m?.digital_release),
-        physicalRelease: day(m?.physical_release),
-        added: day(m?.added),
-        sizeBytes: int(m?.size_bytes),
-        quality: text(m?.quality, 60),
-        queue: m?.queue && typeof m.queue === 'object'
-          ? {
-              status: text(m.queue.status, 40),
-              progress: num(m.queue.progress),
-              timeLeft: text(m.queue.time_left, 40),
-            }
-          : null,
-        lastEvent: m?.last_event && typeof m.last_event === 'object'
-          ? {
-              type: text(m.last_event.type, 40),
-              date: day(m.last_event.date),
-              source: text(m.last_event.source, 240),
-            }
-          : null,
-      })),
-      importLists: list(radarr.import_lists, MAX_LISTS).map((l: any): ImportListInfo => ({
-        id: int(l?.id),
-        name: text(l?.name, 120),
-        type: text(l?.type, 80),
-        listType: text(l?.list_type, 60),
-        enabled: bool(l?.enabled),
-        autoAdd: bool(l?.auto_add),
-        searchOnAdd: bool(l?.search_on_add),
-        folder: folder(l?.folder),
-        qualityProfile: text(l?.quality_profile, 80),
-        minimumAvailability: text(l?.minimum_availability, 40),
-        feedCount: int(l?.feed_count),
-      })),
-      listSyncLevel: text(radarr.list_sync_level, 40),
-    },
+    radarr: normalizeRadarrState(body.radarr, finishedAt),
+    downloads: normalizeDownloads(body.downloads, finishedAt),
+    error: text(body.error, 1_000),
+  }
+}
+
+export function normalizeAgentStatus(body: any): AgentStatus {
+  if (!body || typeof body !== 'object' || body.schema !== 1) throw new Error('Status schema is invalid')
+  const observedAt = instant(body.observed_at)
+  if (!observedAt) throw new Error('observed_at is required')
+  if (!body.radarr || typeof body.radarr !== 'object') throw new Error('radarr state is required')
+  return {
+    observedAt,
+    schedule: normalizeSchedule(body.schedule),
+    radarr: normalizeRadarrState(body.radarr, observedAt),
+    downloads: normalizeDownloads(body.downloads, observedAt),
     error: text(body.error, 1_000),
   }
 }

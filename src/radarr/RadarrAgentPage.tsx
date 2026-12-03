@@ -1,13 +1,14 @@
 /*
 THESIS: One page answers "what has the upcoming-movie agent done, and where is each pick now?"
 FIRST VIEWPORT: Last run and next run, then a Picked → Waiting → Searching → Downloading → On disk strip.
-ROOMS: Movies the agent added (live Radarr state), every run with its reasoning, and the import lists.
+ROOMS: Movies the agent added (live Radarr state), qBittorrent downloads, every run with its reasoning, and the import lists.
 */
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Button,
   CircularProgress,
+  LinearProgress,
   Skeleton,
   Table,
   TableBody,
@@ -41,19 +42,23 @@ import { tokensFor } from '../theme/tokens';
 import {
   decisionLabel,
   eventLabel,
+  fmtEta,
+  fmtSpeed,
   FOLDER_LABEL,
   folderLabel,
   movieStage,
   releaseDate,
   stageLabel,
+  torrentStage,
   type AgentOverview,
   type AgentRunDetail,
   type AgentRunSummary,
+  type Downloads,
   type ImportListInfo,
   type TrackedMovie,
 } from './agentTypes';
 
-type Tab = 'movies' | 'runs' | 'lists';
+type Tab = 'movies' | 'downloads' | 'runs' | 'lists';
 
 const headSx = (t: HearthTokens) => ({
   bgcolor: t.surface, color: t.muted, borderColor: t.line,
@@ -158,6 +163,13 @@ export default function RadarrAgentPage() {
               </Typography>
             </Box>
           )}
+          {overview.statusStale && (
+            <Box role="status" sx={{ mb: 2, px: 1.5, py: 1, borderRadius: 2, bgcolor: `${toneColor('warn', isDark, t)}16`, border: `1px solid ${toneColor('warn', isDark, t)}55` }}>
+              <Typography sx={{ color: t.ink, fontSize: '0.75rem' }}>
+                Radarr and download status were last updated {fmtRelative(overview.receivedAt)}. They refresh every 15 minutes while the agent PC is on.
+              </Typography>
+            </Box>
+          )}
           {lastRun?.error && (
             <Box role="status" sx={{ mb: 2, px: 1.5, py: 1, borderRadius: 2, bgcolor: `${toneColor('bad', isDark, t)}12`, border: `1px solid ${toneColor('bad', isDark, t)}55` }}>
               <Typography sx={{ color: t.ink, fontSize: '0.75rem' }}>The last run reported a problem: {lastRun.error}</Typography>
@@ -209,12 +221,14 @@ export default function RadarrAgentPage() {
           <Box sx={{ mb: 2, overflowX: 'auto' }}>
             <ToggleButtonGroup exclusive value={tab} onChange={(_e, next: Tab | null) => next && setTab(next)} aria-label="Agent section" sx={{ ...toggleGroupSx(t), minWidth: 'max-content' }}>
               <ToggleButton value="movies">Movies ({tracked.length})</ToggleButton>
+              <ToggleButton value="downloads">Downloads ({state.downloads?.torrents.length ?? 0})</ToggleButton>
               <ToggleButton value="runs">Runs ({overview.runs.length})</ToggleButton>
               <ToggleButton value="lists">Import lists ({state.importLists.length})</ToggleButton>
             </ToggleButtonGroup>
           </Box>
 
           {tab === 'movies' && <MoviesPanel movies={tracked} t={t} isDark={isDark} />}
+          {tab === 'downloads' && <DownloadsPanel downloads={state.downloads ?? null} t={t} isDark={isDark} />}
           {tab === 'runs' && <RunsPanel runs={overview.runs} t={t} isDark={isDark} />}
           {tab === 'lists' && <ListsPanel lists={state.importLists} listSyncLevel={state.listSyncLevel} t={t} isDark={isDark} />}
         </>
@@ -276,6 +290,102 @@ function MoviesPanel({ movies, t, isDark }: { movies: TrackedMovie[]; t: HearthT
                       ) : <Typography sx={{ color: t.muted, fontSize: '0.7rem' }}>None yet</Typography>}
                     </TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}><Typography sx={cellText(t)}>{fmtDate(movie.added)}</Typography></TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+    </Panel>
+  );
+}
+
+// ── qBittorrent downloads ────────────────────────────────────────────
+function DownloadsPanel({ downloads, t, isDark }: { downloads: Downloads | null; t: HearthTokens; isDark: boolean }) {
+  const [scope, setScope] = useState<'active' | 'all'>('active');
+  const torrents = useMemo(() => {
+    const all = [...(downloads?.torrents ?? [])].sort((a, b) => {
+      const activeA = torrentStage(a).active ? 0 : 1;
+      const activeB = torrentStage(b).active ? 0 : 1;
+      return activeA - activeB || (b.addedAt ?? 0) - (a.addedAt ?? 0);
+    });
+    return scope === 'active' ? all.filter((torrent) => torrentStage(torrent).active) : all;
+  }, [downloads, scope]);
+  const activeCount = (downloads?.torrents ?? []).filter((torrent) => torrentStage(torrent).active).length;
+
+  if (!downloads?.configured) {
+    return (
+      <Panel t={t}>
+        <EmptyState title="qBittorrent isn't connected" detail="Add qbittorrentUrl and qbittorrentApiKey to the agent's config.json to show downloads here." t={t} />
+      </Panel>
+    );
+  }
+  return (
+    <Panel t={t} sx={{ overflow: 'hidden' }}>
+      <Box sx={{ p: 2, pb: 1 }}>
+        <SectionTitle
+          title="qBittorrent downloads"
+          detail={<>As of {fmtDate(downloads.observedAt, true)}. ↓ {fmtSpeed(downloads.dlSpeed)} · ↑ {fmtSpeed(downloads.upSpeed)} · {fmtBytes(downloads.dlSession)} down and {fmtBytes(downloads.upSession)} up since qBittorrent started.</>}
+          action={
+            <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <StatusChip label={downloads.connectionStatus || 'unknown'} tone={downloads.connectionStatus === 'connected' ? 'good' : 'warn'} t={t} isDark={isDark} />
+              <ToggleButtonGroup size="small" exclusive value={scope} onChange={(_e, next: 'active' | 'all' | null) => next && setScope(next)} aria-label="Which downloads" sx={toggleGroupSx(t)}>
+                <ToggleButton value="active">In progress ({activeCount})</ToggleButton>
+                <ToggleButton value="all">All ({downloads.torrents.length})</ToggleButton>
+              </ToggleButtonGroup>
+            </Box>
+          }
+          t={t}
+        />
+        {downloads.error && <Typography sx={{ color: toneColor('bad', isDark, t), fontSize: '0.74rem' }}>qBittorrent could not be read: {downloads.error}</Typography>}
+      </Box>
+      {torrents.length === 0 ? (
+        <EmptyState title={scope === 'active' ? 'Nothing downloading' : 'No torrents'} detail={scope === 'active' ? 'Finished downloads that are still seeding are under All.' : 'qBittorrent has no torrents.'} t={t} />
+      ) : (
+        <TableContainer sx={{ borderTop: `1px solid ${t.line}` }}>
+          <Table size="small" aria-label="qBittorrent downloads">
+            <TableHead>
+              <TableRow>
+                {['Download', 'Status', 'Progress', 'Size', 'Speed', 'Time left', 'Ratio', 'Added'].map((label) => (
+                  <TableCell key={label} align={['Size', 'Speed', 'Time left', 'Ratio'].includes(label) ? 'right' : 'left'} sx={headSx(t)}>{label}</TableCell>
+                ))}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {torrents.map((torrent, index) => {
+                const stage = torrentStage(torrent);
+                return (
+                  <TableRow key={`${torrent.name}-${torrent.addedAt ?? index}`} hover sx={{ '& td': { borderColor: t.line } }}>
+                    <TableCell sx={{ minWidth: 260 }}>
+                      <Typography title={torrent.name} sx={{ ...cellText(t, true), maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{torrent.name}</Typography>
+                      <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center', mt: 0.3, flexWrap: 'wrap' }}>
+                        {torrent.agentPick && <StatusChip label="agent pick" tone="info" t={t} isDark={isDark} />}
+                        <Typography sx={{ color: t.muted, fontSize: '0.64rem' }}>
+                          {[torrent.movie, torrent.category && `category ${torrent.category}`].filter(Boolean).join(' · ') || 'Not linked to a Radarr movie'}
+                        </Typography>
+                      </Box>
+                    </TableCell>
+                    <TableCell><StatusChip label={stage.label} tone={stage.tone} t={t} isDark={isDark} /></TableCell>
+                    <TableCell sx={{ minWidth: 140 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <LinearProgress
+                          variant="determinate"
+                          value={Math.max(0, Math.min(100, torrent.progress ?? 0))}
+                          aria-label={`${Math.round(torrent.progress ?? 0)}% downloaded`}
+                          sx={{ flex: 1, height: 6, borderRadius: 3, bgcolor: t.surface, '& .MuiLinearProgress-bar': { borderRadius: 3, bgcolor: toneColor(stage.tone === 'neutral' ? 'info' : stage.tone, isDark, t) } }}
+                        />
+                        <Typography sx={{ ...cellText(t), minWidth: 36, textAlign: 'right' }}>{Math.round(torrent.progress ?? 0)}%</Typography>
+                      </Box>
+                    </TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}><Typography sx={cellText(t)}>{fmtBytes(torrent.sizeBytes)}</Typography></TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      <Typography sx={cellText(t)}>↓ {fmtSpeed(torrent.dlSpeed)}</Typography>
+                      <Typography sx={{ color: t.muted, fontSize: '0.64rem' }}>↑ {fmtSpeed(torrent.upSpeed)}</Typography>
+                    </TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}><Typography sx={cellText(t)}>{stage.active ? fmtEta(torrent.etaSeconds) : 'done'}</Typography></TableCell>
+                    <TableCell align="right"><Typography sx={cellText(t)}>{torrent.ratio == null ? '—' : torrent.ratio.toFixed(2)}</Typography></TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}><Typography sx={cellText(t)}>{fmtDate(torrent.addedAt, true)}</Typography></TableCell>
                   </TableRow>
                 );
               })}

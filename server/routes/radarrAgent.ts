@@ -1,11 +1,27 @@
 import type Database from 'better-sqlite3'
 import { Router } from 'express'
-import { normalizeAgentRun, runCounts, RUN_ID, type AgentRun } from '../domain/radarr/agentRun.js'
+import {
+  normalizeAgentRun,
+  normalizeAgentStatus,
+  runCounts,
+  RUN_ID,
+  type AgentRun,
+  type Downloads,
+  type RadarrState,
+  type Schedule,
+} from '../domain/radarr/agentRun.js'
 
 const RUN_RETENTION_MS = 400 * 24 * 60 * 60 * 1000
 const RUN_LIST_LIMIT = 120
-// The agent runs every few days; flag the state as stale once two runs have been missed.
+// The agent runs every few days; flag the runs as stale once two runs have been missed.
 const DEFAULT_INTERVAL_DAYS = 3
+// Status updates come every 15 minutes while the agent PC is on.
+const STATUS_STALE_MS = 60 * 60 * 1000
+
+interface StoredState extends RadarrState {
+  schedule: Schedule
+  downloads: Downloads | null
+}
 
 export function createRadarrAgentRouter(db: Database.Database) {
   const router = Router()
@@ -15,6 +31,9 @@ export function createRadarrAgentRouter(db: Database.Database) {
       candidates, picked, added, failed, error, payload
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
+  const readState = db.prepare(
+    'SELECT run_id, observed_at, received_at, payload FROM radarr_agent_state WHERE id = 1',
+  )
   const upsertState = db.prepare(`
     INSERT INTO radarr_agent_state(id, run_id, observed_at, received_at, payload)
     VALUES (1, ?, ?, ?, ?)
@@ -27,20 +46,50 @@ export function createRadarrAgentRouter(db: Database.Database) {
   `)
   const prune = db.prepare('DELETE FROM radarr_agent_runs WHERE started_at < ?')
 
+  const previousState = () => {
+    const row = readState.get() as { run_id: string; payload: string } | undefined
+    return row ? { runId: row.run_id, state: JSON.parse(row.payload) as StoredState } : null
+  }
+
+  /** Newer Radarr state wins, but counts a status update can't know (list feed sizes) carry over. */
+  const saveState = (
+    runId: string,
+    radarr: RadarrState,
+    schedule: Schedule,
+    downloads: Downloads | null,
+    now: number,
+  ) => {
+    const previous = previousState()?.state
+    const feed = new Map((previous?.importLists ?? []).map((list) => [list.id, list.feedCount]))
+    const state: StoredState = {
+      ...radarr,
+      importLists: radarr.importLists.map((list) => ({
+        ...list,
+        feedCount: list.feedCount ?? feed.get(list.id) ?? null,
+      })),
+      schedule,
+      downloads: downloads ?? previous?.downloads ?? null,
+    }
+    upsertState.run(runId, radarr.observedAt, now, JSON.stringify(state))
+  }
+
   const ingest = db.transaction((run: AgentRun, now: number) => {
     const counts = runCounts(run)
-    const { radarr, ...report } = run
+    const { radarr, downloads, ...report } = run
     const stored = insertRun.run(
       run.runId, run.startedAt, run.finishedAt, now, run.mode,
       counts.candidates, counts.picked, counts.added, counts.failed,
       run.error || null, JSON.stringify(report),
     ).changes > 0
     if (stored) {
-      upsertState.run(run.runId, radarr.observedAt, now, JSON.stringify({ ...radarr, schedule: run.schedule }))
+      saveState(run.runId, radarr, run.schedule, downloads, now)
       prune.run(now - RUN_RETENTION_MS)
     }
     return stored
   })
+
+  const inWindow = (at: number, now: number, maxAgeDays: number) =>
+    at <= now + 86_400_000 && at >= now - maxAgeDays * 86_400_000
 
   router.get('/api/radarr-agent/agent-check', (_req, res) => res.json({ ok: true }))
 
@@ -48,11 +97,27 @@ export function createRadarrAgentRouter(db: Database.Database) {
     try {
       const run = normalizeAgentRun(req.body)
       const now = Date.now()
-      if (run.finishedAt > now + 86_400_000 || run.finishedAt < now - 30 * 86_400_000) {
+      if (!inWindow(run.finishedAt, now, 30)) {
         return res.status(400).json({ error: 'Run timestamp is outside the accepted window' })
       }
       const stored = ingest(run, now)
       return res.json({ ok: true, duplicate: !stored, run_id: run.runId, received_at: now })
+    } catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : String(error) })
+    }
+  })
+
+  router.post('/api/radarr-agent/status', (req, res) => {
+    try {
+      const status = normalizeAgentStatus(req.body)
+      const now = Date.now()
+      if (!inWindow(status.observedAt, now, 1)) {
+        return res.status(400).json({ error: 'Status timestamp is outside the accepted window' })
+      }
+      db.transaction(() => {
+        saveState(previousState()?.runId ?? 'status', status.radarr, status.schedule, status.downloads, now)
+      })()
+      return res.json({ ok: true, received_at: now })
     } catch (error) {
       return res.status(400).json({ error: error instanceof Error ? error.message : String(error) })
     }
@@ -64,21 +129,24 @@ export function createRadarrAgentRouter(db: Database.Database) {
       SELECT run_id AS runId, started_at AS startedAt, finished_at AS finishedAt,
              received_at AS receivedAt, mode, candidates, picked, added, failed, error
       FROM radarr_agent_runs ORDER BY started_at DESC LIMIT ?
-    `).all(RUN_LIST_LIMIT)
-    const row = db.prepare(
-      'SELECT run_id, observed_at, received_at, payload FROM radarr_agent_state WHERE id = 1',
-    ).get() as { run_id: string; observed_at: number; received_at: number; payload: string } | undefined
+    `).all(RUN_LIST_LIMIT) as Array<{ receivedAt: number }>
+    const row = readState.get() as
+      { run_id: string; observed_at: number; received_at: number; payload: string } | undefined
     if (!row) return res.json({ ok: true, present: false, runs })
-    const state = JSON.parse(row.payload)
+    const state = JSON.parse(row.payload) as StoredState
+    const now = Date.now()
     const intervalDays = Number(state.schedule?.intervalDays) || DEFAULT_INTERVAL_DAYS
-    const ageMs = Math.max(0, Date.now() - row.received_at)
+    const lastRunAt = runs[0]?.receivedAt
     return res.json({
       ok: true,
       present: true,
       runId: row.run_id,
       observedAt: row.observed_at,
       receivedAt: row.received_at,
-      stale: ageMs > (intervalDays * 2 + 1) * 86_400_000,
+      // Runs missing: more than two intervals since the last run report.
+      stale: lastRunAt != null && now - lastRunAt > (intervalDays * 2 + 1) * 86_400_000,
+      // Live status missing: no Radarr/qBittorrent update in the last hour.
+      statusStale: now - row.received_at > STATUS_STALE_MS,
       state,
       runs,
     })
