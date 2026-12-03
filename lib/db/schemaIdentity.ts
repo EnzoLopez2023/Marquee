@@ -4,6 +4,7 @@ import * as initial from './migrations/001_initial.js'
 import * as featurePermissions from './migrations/002_feature_permissions.js'
 import * as mediaHistory from './migrations/003_media_history.js'
 import * as vaultSnapshots from './migrations/004_vault_snapshots.js'
+import * as radarrAgent from './migrations/005_radarr_agent.js'
 
 export interface SchemaObjectIdentity {
   type: 'table' | 'index' | 'trigger'
@@ -34,6 +35,7 @@ expectedDatabase.exec(initial.sql)
 expectedDatabase.exec(featurePermissions.sql)
 expectedDatabase.exec(mediaHistory.sql)
 expectedDatabase.exec(vaultSnapshots.sql)
+expectedDatabase.exec(radarrAgent.sql)
 export const EXPECTED_SCHEMA_OBJECTS = schemaObjectManifest(expectedDatabase)
 expectedDatabase.close()
 

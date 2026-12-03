@@ -103,3 +103,14 @@ export function requireSonarrAgent(req: Request, res: Response, next: NextFuncti
   req.serviceConsumer = 'sonarr'
   return next()
 }
+
+export function requireRadarrAgent(req: Request, res: Response, next: NextFunction) {
+  if (!config.radarrAgentToken) {
+    return res.status(503).json({ error: { code: 'RADARR_AGENT_NOT_CONFIGURED' } })
+  }
+  if (!matches(bearer(req), config.radarrAgentToken)) {
+    return res.status(401).json({ error: { code: 'INVALID_SERVICE_TOKEN' } })
+  }
+  req.serviceConsumer = 'radarr-agent'
+  return next()
+}

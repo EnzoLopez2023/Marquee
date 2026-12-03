@@ -85,6 +85,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       deployment: env.VIBE_OPENAI_DEPLOYMENT || 'gpt-5.4',
     },
     sonarrIngestToken: env.SONARR_INGEST_TOKEN || '',
+    radarrAgentToken: env.RADARR_AGENT_TOKEN || '',
   })
 }
 
@@ -201,6 +202,7 @@ export function publicConfigSummary() {
       anthropic: Boolean(config.anthropicApiKey),
       playlistModel: Boolean(config.playlistModel.endpoint && config.playlistModel.apiKey),
       sonarrIngest: Boolean(config.sonarrIngestToken),
+      radarrAgent: Boolean(config.radarrAgentToken),
     },
     contracts: {
       watchtower: watchtowerWorkloadConfigured(config),

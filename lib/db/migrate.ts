@@ -4,8 +4,9 @@ import * as initial from './migrations/001_initial.js'
 import * as featurePermissions from './migrations/002_feature_permissions.js'
 import * as mediaHistory from './migrations/003_media_history.js'
 import * as vaultSnapshots from './migrations/004_vault_snapshots.js'
+import * as radarrAgent from './migrations/005_radarr_agent.js'
 
-const migrations = [initial, featurePermissions, mediaHistory, vaultSnapshots]
+const migrations = [initial, featurePermissions, mediaHistory, vaultSnapshots, radarrAgent]
 export const SCHEMA_VERSION = migrations.at(-1)!.version
 
 const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex')

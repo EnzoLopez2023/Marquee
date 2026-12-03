@@ -15,6 +15,7 @@ const PlexCommandCenter = lazy(() => import('./PlexCommandCenter'));
 const Sonarr = lazy(() => import('./SonarrDashboard'));
 const AdminPage = lazy(() => import('./AdminPage'));
 const VaultPage = lazy(() => import('./vault/VaultPage'));
+const RadarrAgentPage = lazy(() => import('./radarr/RadarrAgentPage'));
 
 const SIDEBAR_WIDTH = 248;
 const SIDEBAR_INSET = 16;
@@ -33,6 +34,7 @@ const NAV = [
   { to: '/plex/library', label: 'Library', feature: 'plex-library' },
   { to: '/plex/command-center', label: 'Command center', feature: 'plex-command-center' },
   { to: '/vault', label: 'The Vault', feature: 'plex-command-center', role: 'duplicate_delete' },
+  { to: '/radarr-agent', label: 'Upcoming agent', feature: 'plex-command-center' },
   { to: '/sonarr', label: 'Sonarr', feature: 'sonarr-dashboard' },
   { to: '/admin', label: 'Admin' },
   { to: '/settings', label: 'Settings' },
@@ -293,6 +295,7 @@ function Application() {
           <Route path="/plex/command-center" element={<PlexCommandCenter />} />
           <Route path="/sonarr" element={<Sonarr />} />
           <Route path="/vault" element={<VaultPage />} />
+          <Route path="/radarr-agent" element={<RadarrAgentPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/plex/library" replace />} />

@@ -4,7 +4,7 @@ import express, { type RequestHandler } from 'express'
 import type { DatabaseHandle } from '../lib/db/connection.js'
 import { createRepositories } from '../lib/db/repositories/index.js'
 import { createAuthorization } from './auth/authorize.js'
-import { requireSonarrAgent } from './auth/serviceTokens.js'
+import { requireRadarrAgent, requireSonarrAgent } from './auth/serviceTokens.js'
 import { createAuditRouter } from './routes/audit.js'
 import { createAdminRouter } from './routes/admin.js'
 import { createContractsV1Router } from './routes/contractsV1.js'
@@ -12,6 +12,7 @@ import { createHealthRouter } from './routes/health.js'
 import playlistCreatorRoutes from './routes/playlistCreator.js'
 import plexRoutes from './routes/plex.js'
 import { createPlexDuplicatesRouter } from './routes/plexDuplicates.js'
+import { createRadarrAgentRouter } from './routes/radarrAgent.js'
 import { createSonarrRouter } from './routes/sonarr.js'
 import tautulliRoutes from './routes/tautulli.js'
 import { createVaultRouter, SNAPSHOT_CHECK_INTERVAL_MS } from './routes/vault.js'
@@ -51,6 +52,9 @@ export function createApp(handle: DatabaseHandle) {
   ]
   app.use(sonarrAgentPaths, requireSonarrAgent)
   app.use(sonarrAgentPaths, express.json({ limit: '17mb' }))
+  const radarrAgentPaths = ['/api/radarr-agent/agent-check', '/api/radarr-agent/ingest']
+  app.use(radarrAgentPaths, requireRadarrAgent)
+  app.use(radarrAgentPaths, express.json({ limit: '8mb' }))
   app.use(express.json({ limit: '2mb' }))
   app.use(createContractsV1Router(handle.db))
 
@@ -59,6 +63,8 @@ export function createApp(handle: DatabaseHandle) {
       req.path === '/sonarr/agent-check'
       || req.path === '/sonarr/ingest'
       || req.path === '/sonarr/agent-logs/ingest'
+      || req.path === '/radarr-agent/agent-check'
+      || req.path === '/radarr-agent/ingest'
     ) return next()
     return auth.requireUser(req, res, next)
   })
@@ -77,6 +83,10 @@ export function createApp(handle: DatabaseHandle) {
   app.use(['/api/vault', '/api/history'], auth.requireRole('duplicate_delete'))
   app.use(['/api/vault', '/api/history'], auth.requireFeature('plex-command-center'))
   app.use('/api/tautulli', auth.requireFeature('plex-command-center'))
+  app.use('/api/radarr-agent', (req, res, next) => {
+    if (req.path === '/agent-check' || req.path === '/ingest') return next()
+    return auth.requireFeature('plex-command-center')(req, res, next)
+  })
   app.use('/api/movie', auth.requireFeature('plex-library'))
   app.use('/api/plex', (req, res, next) => {
     const normalizedPath = normalizeExpressPath(req.path)
@@ -99,6 +109,7 @@ export function createApp(handle: DatabaseHandle) {
   app.use('/api/playlist-creator', auth.requireFeatureEdit('plex-library'))
   app.use('/api/plex', mutationRole(auth.requireFeatureEdit('plex-library')))
   app.use(createSonarrRouter(handle.db))
+  app.use(createRadarrAgentRouter(handle.db))
   app.use(plexRoutes)
   app.use(tautulliRoutes)
   const vault = createVaultRouter(handle.db)

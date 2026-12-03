@@ -6,7 +6,7 @@ declare global {
       identity?: Identity
       roles?: AppRole[]
       featurePermissions?: Record<string, { canEdit: boolean; isHidden: boolean }>
-      serviceConsumer?: 'watchtower' | 'prism' | 'sonarr'
+      serviceConsumer?: 'watchtower' | 'prism' | 'sonarr' | 'radarr-agent'
     }
   }
 }
