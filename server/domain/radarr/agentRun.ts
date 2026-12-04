@@ -7,7 +7,13 @@ const MAX_CANDIDATES = 2_000
 const MAX_TRACKED = 2_000
 const MAX_LISTS = 100
 const MAX_TORRENTS = 1_000
+const MAX_SANDBOX = 500
 const DESTINATIONS = new Set(['tier1', 'tier2', 'favorites'])
+// Sandbox processor: the dest-... tags it understands and the steps a movie moves through.
+const SANDBOX_DESTINATIONS = new Set([
+  'tier1', 'tier2', 'tier3', 'trash', 'favorites', 'kids', 'christmas', 'halloween', 'mcu', 'starwars',
+])
+const SANDBOX_STEPS = new Set(['waiting', 'sent to TMM', 'relinked', 'ready', 'needs tag', 'moved', 'error'])
 const DECISIONS = new Set(['add', 'ADDED', 'FAILED', 'below threshold', 'deferred', 'skip'])
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 // Folder names only: anything with a slash, backslash or drive letter is dropped.
@@ -48,6 +54,8 @@ const folder = (value: unknown) => {
   return LOOKS_LIKE_PATH.test(name) ? '' : name
 }
 const list = (value: unknown, max: number) => (Array.isArray(value) ? value.slice(0, max) : [])
+// Sandbox notes can quote error messages that contain Windows paths: keep the words, drop the paths.
+const note = (value: unknown) => text(value, 300).replace(/(?:[A-Za-z]:|\\\\)\\[^'"]*/g, '…')
 
 export interface AgentCandidate {
   tmdbId: number | null
@@ -130,6 +138,20 @@ export interface Downloads {
   error: string
 }
 
+/** One Radarr movie in Sandbox and where it is in TinyMediaManager → move. */
+export interface SandboxItem {
+  radarrId: number | null
+  title: string
+  dest: string
+  step: string
+  note: string
+}
+
+export interface SandboxInfo {
+  observedAt: number
+  items: SandboxItem[]
+}
+
 export interface RadarrState {
   observedAt: number
   tracked: TrackedMovie[]
@@ -159,6 +181,7 @@ export interface AgentRun {
   candidates: AgentCandidate[]
   radarr: RadarrState
   downloads: Downloads | null
+  sandbox: SandboxInfo | null
   error: string
 }
 
@@ -168,6 +191,7 @@ export interface AgentStatus {
   schedule: Schedule
   radarr: RadarrState
   downloads: Downloads | null
+  sandbox: SandboxInfo | null
   error: string
 }
 
@@ -263,6 +287,20 @@ function normalizeDownloads(downloads: any, fallbackObservedAt: number): Downloa
   }
 }
 
+function normalizeSandbox(sandbox: any, fallbackObservedAt: number): SandboxInfo | null {
+  if (!sandbox || typeof sandbox !== 'object') return null
+  return {
+    observedAt: instant(sandbox.observed_at) ?? fallbackObservedAt,
+    items: list(sandbox.items, MAX_SANDBOX).map((i: any): SandboxItem => ({
+      radarrId: int(i?.radarr_id),
+      title: text(i?.title),
+      dest: SANDBOX_DESTINATIONS.has(i?.dest) ? i.dest : '',
+      step: SANDBOX_STEPS.has(i?.step) ? i.step : 'error',
+      note: note(i?.note),
+    })),
+  }
+}
+
 export function normalizeAgentRun(body: any): AgentRun {
   if (!body || typeof body !== 'object' || body.schema !== 1) throw new Error('Run report schema is invalid')
   const runId = text(body.run_id, 100)
@@ -314,6 +352,7 @@ export function normalizeAgentRun(body: any): AgentRun {
     })),
     radarr: normalizeRadarrState(body.radarr, finishedAt),
     downloads: normalizeDownloads(body.downloads, finishedAt),
+    sandbox: normalizeSandbox(body.sandbox, finishedAt),
     error: text(body.error, 1_000),
   }
 }
@@ -328,6 +367,7 @@ export function normalizeAgentStatus(body: any): AgentStatus {
     schedule: normalizeSchedule(body.schedule),
     radarr: normalizeRadarrState(body.radarr, observedAt),
     downloads: normalizeDownloads(body.downloads, observedAt),
+    sandbox: normalizeSandbox(body.sandbox, observedAt),
     error: text(body.error, 1_000),
   }
 }

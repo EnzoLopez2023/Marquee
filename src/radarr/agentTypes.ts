@@ -78,6 +78,26 @@ export interface Downloads {
   error: string;
 }
 
+export interface SandboxItem {
+  radarrId: number | null;
+  title: string;
+  dest: string;
+  step: string;
+  note: string;
+}
+
+export interface SandboxInfo {
+  observedAt: number;
+  items: SandboxItem[];
+}
+
+export interface SandboxMove {
+  radarrId: number | null;
+  title: string;
+  dest: string;
+  at: number;
+}
+
 export interface AgentState {
   observedAt: number;
   tracked: TrackedMovie[];
@@ -85,6 +105,8 @@ export interface AgentState {
   listSyncLevel: string;
   schedule?: { nextRun: number | null; lastResult: string; intervalDays: number | null };
   downloads?: Downloads | null;
+  sandbox?: SandboxInfo | null;
+  sandboxMoves?: SandboxMove[];
 }
 
 export interface AgentOverview {
@@ -188,6 +210,35 @@ export function decisionLabel(decision: string, mode: 'dry-run' | 'live'): { lab
   if (decision === 'deferred') return { label: 'Deferred', tone: 'warn' };
   if (decision === 'below threshold') return { label: 'Near miss', tone: 'neutral' };
   return { label: 'Skipped', tone: DECISION_TONE[decision] ?? 'neutral' };
+}
+
+/** Where a Sandbox processor dest-... tag sends a movie. */
+export const SANDBOX_DEST_LABEL: Record<string, string> = {
+  tier1: 'Tier 1',
+  tier2: 'Tier 2',
+  tier3: 'Tier 3',
+  trash: 'Tier Trash',
+  favorites: "Nino's Favorites",
+  kids: 'Kids Movies',
+  christmas: 'Christmas',
+  halloween: 'Halloween',
+  mcu: 'MCU',
+  starwars: 'Star Wars',
+};
+
+/** The Sandbox processor's steps, in the order a movie goes through them. */
+export const SANDBOX_STEPS: { step: string; label: string; tone: SonarrTone; detail: string }[] = [
+  { step: 'waiting', label: 'Waiting for import', tone: 'neutral', detail: 'Radarr hasn\'t imported a file yet' },
+  { step: 'sent to TMM', label: 'In TinyMediaManager', tone: 'info', detail: 'scraping, artwork and rename' },
+  { step: 'relinked', label: 'Relinked', tone: 'info', detail: 'Radarr pointed at the renamed folder' },
+  { step: 'needs tag', label: 'Needs a destination', tone: 'warn', detail: 'add a dest-… tag in Radarr' },
+  { step: 'ready', label: 'Ready, not moved', tone: 'warn', detail: 'see the note' },
+  { step: 'moved', label: 'Moving', tone: 'good', detail: 'Radarr is moving it to its folder' },
+  { step: 'error', label: 'Error', tone: 'bad', detail: 'see the note' },
+];
+
+export function sandboxStep(step: string) {
+  return SANDBOX_STEPS.find((s) => s.step === step) ?? SANDBOX_STEPS[SANDBOX_STEPS.length - 1];
 }
 
 /** Human wording for Radarr history event types. */

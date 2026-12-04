@@ -1,7 +1,7 @@
 /*
 THESIS: One page answers "what has the upcoming-movie agent done, and where is each pick now?"
 FIRST VIEWPORT: Last run and next run, then a Picked → Waiting → Searching → Downloading → On disk strip.
-ROOMS: Movies the agent added (live Radarr state), qBittorrent downloads, every run with its reasoning, and the import lists.
+ROOMS: Movies the agent added (live Radarr state), qBittorrent downloads, the Sandbox (TinyMediaManager → move), every run with its reasoning, and the import lists.
 */
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -48,6 +48,8 @@ import {
   folderLabel,
   movieStage,
   releaseDate,
+  SANDBOX_DEST_LABEL,
+  sandboxStep,
   stageLabel,
   torrentStage,
   type AgentOverview,
@@ -55,10 +57,12 @@ import {
   type AgentRunSummary,
   type Downloads,
   type ImportListInfo,
+  type SandboxInfo,
+  type SandboxMove,
   type TrackedMovie,
 } from './agentTypes';
 
-type Tab = 'movies' | 'downloads' | 'runs' | 'lists';
+type Tab = 'movies' | 'downloads' | 'sandbox' | 'runs' | 'lists';
 
 const headSx = (t: HearthTokens) => ({
   bgcolor: t.surface, color: t.muted, borderColor: t.line,
@@ -222,6 +226,7 @@ export default function RadarrAgentPage() {
             <ToggleButtonGroup exclusive value={tab} onChange={(_e, next: Tab | null) => next && setTab(next)} aria-label="Agent section" sx={{ ...toggleGroupSx(t), minWidth: 'max-content' }}>
               <ToggleButton value="movies">Movies ({tracked.length})</ToggleButton>
               <ToggleButton value="downloads">Downloads ({state.downloads?.torrents.length ?? 0})</ToggleButton>
+              <ToggleButton value="sandbox">Sandbox ({state.sandbox?.items.length ?? 0})</ToggleButton>
               <ToggleButton value="runs">Runs ({overview.runs.length})</ToggleButton>
               <ToggleButton value="lists">Import lists ({state.importLists.length})</ToggleButton>
             </ToggleButtonGroup>
@@ -229,6 +234,7 @@ export default function RadarrAgentPage() {
 
           {tab === 'movies' && <MoviesPanel movies={tracked} t={t} isDark={isDark} />}
           {tab === 'downloads' && <DownloadsPanel downloads={state.downloads ?? null} t={t} isDark={isDark} />}
+          {tab === 'sandbox' && <SandboxPanel sandbox={state.sandbox ?? null} moves={state.sandboxMoves ?? []} t={t} isDark={isDark} />}
           {tab === 'runs' && <RunsPanel runs={overview.runs} t={t} isDark={isDark} />}
           {tab === 'lists' && <ListsPanel lists={state.importLists} listSyncLevel={state.listSyncLevel} t={t} isDark={isDark} />}
         </>
@@ -394,6 +400,93 @@ function DownloadsPanel({ downloads, t, isDark }: { downloads: Downloads | null;
         </TableContainer>
       )}
     </Panel>
+  );
+}
+
+// ── Sandbox: TinyMediaManager, then move ─────────────────────────────
+function SandboxPanel({ sandbox, moves, t, isDark }: { sandbox: SandboxInfo | null; moves: SandboxMove[]; t: HearthTokens; isDark: boolean }) {
+  const items = useMemo(() => {
+    const order = ['error', 'needs tag', 'ready', 'relinked', 'sent to TMM', 'moved', 'waiting'];
+    return [...(sandbox?.items ?? [])].sort((a, b) => order.indexOf(a.step) - order.indexOf(b.step) || a.title.localeCompare(b.title));
+  }, [sandbox]);
+
+  return (
+    <>
+      <Panel t={t} sx={{ overflow: 'hidden', mb: 2 }}>
+        <Box sx={{ p: 2, pb: 1 }}>
+          <SectionTitle
+            title="In Sandbox now"
+            detail={sandbox
+              ? <>As of {fmtDate(sandbox.observedAt, true)}. Radarr imports into Sandbox, TinyMediaManager renames the folder and adds artwork and an .nfo, then Radarr moves it to the folder its dest-… tag names. One step per 15-minute pass.</>
+              : "The Sandbox processor hasn't reported yet. Turn it on with sandbox.enabled in the agent's config.json."}
+            t={t}
+          />
+        </Box>
+        {items.length === 0 ? (
+          <EmptyState title="Sandbox is clear" detail="No Radarr movies are waiting in Sandbox." t={t} />
+        ) : (
+          <TableContainer sx={{ borderTop: `1px solid ${t.line}` }}>
+            <Table size="small" aria-label="Movies in Sandbox">
+              <TableHead>
+                <TableRow>
+                  {['Movie', 'Step', 'Going to', 'Note'].map((label) => (
+                    <TableCell key={label} sx={headSx(t)}>{label}</TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {items.map((item) => {
+                  const step = sandboxStep(item.step);
+                  return (
+                    <TableRow key={item.radarrId ?? item.title} hover sx={{ '& td': { borderColor: t.line } }}>
+                      <TableCell sx={{ minWidth: 220 }}><Typography sx={cellText(t, true)}>{item.title}</Typography></TableCell>
+                      <TableCell>
+                        <StatusChip label={step.label} tone={step.tone} t={t} isDark={isDark} />
+                        <Typography sx={{ color: t.muted, fontSize: '0.64rem', mt: 0.3 }}>{step.detail}</Typography>
+                      </TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                        <Typography sx={cellText(t)}>{item.dest ? SANDBOX_DEST_LABEL[item.dest] ?? item.dest : 'No tag'}</Typography>
+                      </TableCell>
+                      <TableCell sx={{ minWidth: 220 }}><Typography sx={{ color: t.inkSoft, fontSize: '0.68rem' }}>{item.note || '—'}</Typography></TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </Panel>
+
+      <Panel t={t} sx={{ overflow: 'hidden' }}>
+        <Box sx={{ p: 2, pb: 1 }}>
+          <SectionTitle title="Moved out of Sandbox" detail="Movies the processor sent to their folder, newest first." t={t} />
+        </Box>
+        {moves.length === 0 ? (
+          <EmptyState title="Nothing moved yet" detail="Movies show up here once TinyMediaManager has processed them and Radarr moves them." t={t} />
+        ) : (
+          <TableContainer sx={{ borderTop: `1px solid ${t.line}` }}>
+            <Table size="small" aria-label="Movies moved out of Sandbox">
+              <TableHead>
+                <TableRow>
+                  {['Movie', 'Moved to', 'When'].map((label) => (
+                    <TableCell key={label} sx={headSx(t)}>{label}</TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {moves.map((move) => (
+                  <TableRow key={`${move.radarrId ?? move.title}-${move.dest}`} sx={{ '& td': { borderColor: t.line } }}>
+                    <TableCell sx={{ minWidth: 220 }}><Typography sx={cellText(t, true)}>{move.title}</Typography></TableCell>
+                    <TableCell><Typography sx={cellText(t)}>{SANDBOX_DEST_LABEL[move.dest] ?? move.dest}</Typography></TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}><Typography sx={cellText(t)}>{fmtDate(move.at, true)}</Typography></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </Panel>
+    </>
   );
 }
 

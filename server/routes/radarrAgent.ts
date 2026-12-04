@@ -8,6 +8,7 @@ import {
   type AgentRun,
   type Downloads,
   type RadarrState,
+  type SandboxInfo,
   type Schedule,
 } from '../domain/radarr/agentRun.js'
 
@@ -17,10 +18,16 @@ const RUN_LIST_LIMIT = 120
 const DEFAULT_INTERVAL_DAYS = 3
 // Status updates come every 15 minutes while the agent PC is on.
 const STATUS_STALE_MS = 60 * 60 * 1000
+// Movies the Sandbox processor moved out of Sandbox, newest first.
+const SANDBOX_MOVE_HISTORY = 50
+
+interface SandboxMove { radarrId: number | null; title: string; dest: string; at: number }
 
 interface StoredState extends RadarrState {
   schedule: Schedule
   downloads: Downloads | null
+  sandbox: SandboxInfo | null
+  sandboxMoves: SandboxMove[]
 }
 
 export function createRadarrAgentRouter(db: Database.Database) {
@@ -57,10 +64,25 @@ export function createRadarrAgentRouter(db: Database.Database) {
     radarr: RadarrState,
     schedule: Schedule,
     downloads: Downloads | null,
+    sandbox: SandboxInfo | null,
     now: number,
   ) => {
     const previous = previousState()?.state
     const feed = new Map((previous?.importLists ?? []).map((list) => [list.id, list.feedCount]))
+    // A moved movie leaves Sandbox on the next pass, so keep the moves as history.
+    const moves: SandboxMove[] = [
+      ...(sandbox?.items ?? [])
+        .filter((item) => item.step === 'moved')
+        .map((item) => ({ radarrId: item.radarrId, title: item.title, dest: item.dest, at: sandbox!.observedAt })),
+      ...(previous?.sandboxMoves ?? []),
+    ]
+    const seen = new Set<string>()
+    const sandboxMoves = moves.filter((move) => {
+      const key = `${move.radarrId ?? move.title}|${move.dest}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    }).slice(0, SANDBOX_MOVE_HISTORY)
     const state: StoredState = {
       ...radarr,
       importLists: radarr.importLists.map((list) => ({
@@ -69,20 +91,22 @@ export function createRadarrAgentRouter(db: Database.Database) {
       })),
       schedule,
       downloads: downloads ?? previous?.downloads ?? null,
+      sandbox: sandbox ?? previous?.sandbox ?? null,
+      sandboxMoves,
     }
     upsertState.run(runId, radarr.observedAt, now, JSON.stringify(state))
   }
 
   const ingest = db.transaction((run: AgentRun, now: number) => {
     const counts = runCounts(run)
-    const { radarr, downloads, ...report } = run
+    const { radarr, downloads, sandbox, ...report } = run
     const stored = insertRun.run(
       run.runId, run.startedAt, run.finishedAt, now, run.mode,
       counts.candidates, counts.picked, counts.added, counts.failed,
       run.error || null, JSON.stringify(report),
     ).changes > 0
     if (stored) {
-      saveState(run.runId, radarr, run.schedule, downloads, now)
+      saveState(run.runId, radarr, run.schedule, downloads, sandbox, now)
       prune.run(now - RUN_RETENTION_MS)
     }
     return stored
@@ -115,7 +139,7 @@ export function createRadarrAgentRouter(db: Database.Database) {
         return res.status(400).json({ error: 'Status timestamp is outside the accepted window' })
       }
       db.transaction(() => {
-        saveState(previousState()?.runId ?? 'status', status.radarr, status.schedule, status.downloads, now)
+        saveState(previousState()?.runId ?? 'status', status.radarr, status.schedule, status.downloads, status.sandbox, now)
       })()
       return res.json({ ok: true, received_at: now })
     } catch (error) {

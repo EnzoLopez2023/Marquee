@@ -41,6 +41,13 @@ const run = (overrides: Record<string, unknown> = {}) => ({
       hash: '6C8602D76BDDAC5F0A940808E6A98A5592ECB882', save_path: 'D:\\Torrents\\radarr',
     }],
   },
+  sandbox: {
+    observed_at: Date.now(),
+    items: [
+      { radarr_id: 19134, title: 'Phantom of the Opera (1943)', dest: 'trash', step: 'sent to TMM', note: '' },
+      { radarr_id: 19200, title: 'Odd One (2026)', dest: 'C:\\evil', step: 'hacked', note: "Error: 'Z:\\Sandbox\\Odd One (2026)' already exists in trash" },
+    ],
+  },
   api_key: 'should-never-be-stored',
   ...overrides,
 })
@@ -59,6 +66,14 @@ describe('Radarr agent run normalization', () => {
     expect(normalized.downloads?.torrents[0]).toMatchObject({ movie: 'The Mosquito Bowl (2026)', agentPick: true, etaSeconds: null })
     expect(json).not.toContain('6C8602D7')
     expect(json).not.toContain('Torrents')
+  })
+
+  it('keeps Sandbox steps but not paths or unknown steps', () => {
+    const normalized = normalizeAgentRun(run())
+    expect(normalized.sandbox?.items[0]).toMatchObject({ radarrId: 19134, dest: 'trash', step: 'sent to TMM' })
+    expect(normalized.sandbox?.items[1]).toMatchObject({ dest: '', step: 'error' })
+    expect(normalized.sandbox?.items[1]?.note).toBe("Error: '…' already exists in trash")
+    expect(JSON.stringify(normalized.sandbox)).not.toContain('Sandbox\\')
   })
 
   it('keeps missing numbers empty instead of zero', () => {
@@ -125,6 +140,7 @@ describe('Radarr agent ingest', () => {
             list_sync_level: 'disabled',
           },
           downloads: { configured: true, connection_status: 'connected', torrents: [] },
+          sandbox: { items: [{ radarr_id: 19134, title: 'Phantom of the Opera (1943)', dest: 'trash', step: 'moved' }] },
         }
         expect((await send(status, 'wrong', 'status')).status).toBe(401)
         expect((await send({ ...status, radarr: undefined }, undefined, 'status')).status).toBe(400)
@@ -135,6 +151,14 @@ describe('Radarr agent ingest', () => {
         expect(after.state.tracked[0].queue.progress).toBe(42.5)
         expect(after.state.importLists[0].feedCount).toBe(3)
         expect(after.state.downloads.torrents).toHaveLength(0)
+        expect(after.state.sandbox.items[0].step).toBe('moved')
+        expect(after.state.sandboxMoves).toEqual([expect.objectContaining({ radarrId: 19134, dest: 'trash' })])
+
+        // The next pass no longer sees the movie in Sandbox, but the move stays in the history.
+        expect((await send({ ...status, observed_at: Date.now() + 2_000, sandbox: { items: [] } }, undefined, 'status')).status).toBe(200)
+        const later = await (await fetch(`${url}/api/radarr-agent/overview`)).json() as any
+        expect(later.state.sandbox.items).toHaveLength(0)
+        expect(later.state.sandboxMoves).toHaveLength(1)
       })
     } finally {
       handle.cleanup()
