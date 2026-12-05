@@ -12,7 +12,7 @@ const MAX_TRAIL = 500
 const DESTINATIONS = new Set(['tier1', 'tier2', 'favorites'])
 // Sandbox processor: the dest-... tags it understands and the steps a movie moves through.
 const SANDBOX_DESTINATIONS = new Set([
-  'tier1', 'tier2', 'tier3', 'trash', 'favorites', 'kids', 'christmas', 'halloween', 'mcu', 'starwars',
+  'tier1', 'tier2', 'tier3', 'trash', 'favorites', 'kids', 'christmas', 'halloween', 'mcu', 'starwars', 'newreleases',
 ])
 const SANDBOX_STEPS = new Set(['waiting', 'sent to TMM', 'relinked', 'ready', 'needs tag', 'moved', 'error'])
 // Trail: everything that happened to a movie, from Radarr's grab through to the check after its move.

@@ -233,6 +233,7 @@ export const SANDBOX_DEST_LABEL: Record<string, string> = {
   halloween: 'Halloween',
   mcu: 'MCU',
   starwars: 'Star Wars',
+  newreleases: 'New Releases',
 };
 
 /** The Sandbox processor's steps, in the order a movie goes through them. */
