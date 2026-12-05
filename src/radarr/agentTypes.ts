@@ -91,6 +91,14 @@ export interface SandboxInfo {
   items: SandboxItem[];
 }
 
+export interface TrailEvent {
+  at: number;
+  radarrId: number | null;
+  title: string;
+  event: string;
+  detail: string;
+}
+
 export interface SandboxMove {
   radarrId: number | null;
   title: string;
@@ -107,6 +115,7 @@ export interface AgentState {
   downloads?: Downloads | null;
   sandbox?: SandboxInfo | null;
   sandboxMoves?: SandboxMove[];
+  sandboxTrail?: TrailEvent[];
 }
 
 export interface AgentOverview {
@@ -239,6 +248,23 @@ export const SANDBOX_STEPS: { step: string; label: string; tone: SonarrTone; det
 
 export function sandboxStep(step: string) {
   return SANDBOX_STEPS.find((s) => s.step === step) ?? SANDBOX_STEPS[SANDBOX_STEPS.length - 1];
+}
+
+/** Trail events: Radarr and qBittorrent ones, the Sandbox steps, and the check after an import or move. */
+const TRAIL_LABEL: Record<string, { label: string; tone: SonarrTone }> = {
+  grabbed: { label: 'Grabbed', tone: 'info' },
+  imported: { label: 'Imported', tone: 'info' },
+  'download failed': { label: 'Download failed', tone: 'bad' },
+  'removed from qBittorrent': { label: 'Removed from qBittorrent', tone: 'neutral' },
+  moved: { label: 'Moved', tone: 'info' },
+  verified: { label: 'Verified', tone: 'good' },
+  'verify failed': { label: 'Verify failed', tone: 'bad' },
+};
+
+export function trailEvent(event: string) {
+  if (TRAIL_LABEL[event]) return TRAIL_LABEL[event];
+  const step = sandboxStep(event);
+  return { label: step.label, tone: step.tone };
 }
 
 /** Human wording for Radarr history event types. */

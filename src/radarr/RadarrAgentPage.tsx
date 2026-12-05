@@ -16,6 +16,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
@@ -52,6 +53,7 @@ import {
   sandboxStep,
   stageLabel,
   torrentStage,
+  trailEvent,
   type AgentOverview,
   type AgentRunDetail,
   type AgentRunSummary,
@@ -60,9 +62,10 @@ import {
   type SandboxInfo,
   type SandboxMove,
   type TrackedMovie,
+  type TrailEvent,
 } from './agentTypes';
 
-type Tab = 'movies' | 'downloads' | 'sandbox' | 'runs' | 'lists';
+type Tab = 'movies' | 'downloads' | 'sandbox' | 'trail' | 'runs' | 'lists';
 
 const headSx = (t: HearthTokens) => ({
   bgcolor: t.surface, color: t.muted, borderColor: t.line,
@@ -227,6 +230,7 @@ export default function RadarrAgentPage() {
               <ToggleButton value="movies">Movies ({tracked.length})</ToggleButton>
               <ToggleButton value="downloads">Downloads ({state.downloads?.torrents.length ?? 0})</ToggleButton>
               <ToggleButton value="sandbox">Sandbox ({state.sandbox?.items.length ?? 0})</ToggleButton>
+              <ToggleButton value="trail">Trail</ToggleButton>
               <ToggleButton value="runs">Runs ({overview.runs.length})</ToggleButton>
               <ToggleButton value="lists">Import lists ({state.importLists.length})</ToggleButton>
             </ToggleButtonGroup>
@@ -235,6 +239,7 @@ export default function RadarrAgentPage() {
           {tab === 'movies' && <MoviesPanel movies={tracked} t={t} isDark={isDark} />}
           {tab === 'downloads' && <DownloadsPanel downloads={state.downloads ?? null} t={t} isDark={isDark} />}
           {tab === 'sandbox' && <SandboxPanel sandbox={state.sandbox ?? null} moves={state.sandboxMoves ?? []} t={t} isDark={isDark} />}
+          {tab === 'trail' && <TrailPanel trail={state.sandboxTrail ?? []} t={t} isDark={isDark} />}
           {tab === 'runs' && <RunsPanel runs={overview.runs} t={t} isDark={isDark} />}
           {tab === 'lists' && <ListsPanel lists={state.importLists} listSyncLevel={state.listSyncLevel} t={t} isDark={isDark} />}
         </>
@@ -487,6 +492,71 @@ function SandboxPanel({ sandbox, moves, t, isDark }: { sandbox: SandboxInfo | nu
         )}
       </Panel>
     </>
+  );
+}
+
+// ── Trail: everything that happened to each movie ──────────────────
+function TrailPanel({ trail, t, isDark }: { trail: TrailEvent[]; t: HearthTokens; isDark: boolean }) {
+  const [query, setQuery] = useState('');
+  // One group per movie, the movie with the newest event first; events oldest first so they read as a story.
+  const groups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const byMovie = new Map<string, TrailEvent[]>();
+    for (const e of trail) {
+      if (q && !e.title.toLowerCase().includes(q)) continue;
+      const key = String(e.radarrId ?? e.title);
+      byMovie.set(key, [...(byMovie.get(key) ?? []), e]);
+    }
+    return [...byMovie.entries()]
+      .map(([key, events]) => ({ key, title: events[0].title, latest: Math.max(...events.map((e) => e.at)), events: [...events].sort((a, b) => a.at - b.at) }))
+      .sort((a, b) => b.latest - a.latest);
+  }, [trail, query]);
+
+  return (
+    <Panel t={t} sx={{ overflow: 'hidden' }}>
+      <Box sx={{ p: 2, pb: 1, display: 'flex', gap: 2, alignItems: 'flex-start', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+        <SectionTitle
+          title="Trail"
+          detail="What happened to each movie: Radarr grabbed it, qBittorrent downloaded it, Radarr imported it, TinyMediaManager processed it, Radarr moved it, and the check that it's in Radarr with its file on disk. The full log, with full paths, is sandbox.log next to the agent."
+          t={t}
+        />
+        <TextField size="small" placeholder="Find a movie" value={query} onChange={(e) => setQuery(e.target.value)} inputProps={{ 'aria-label': 'Find a movie in the trail' }} sx={{ minWidth: 220 }} />
+      </Box>
+      {groups.length === 0 ? (
+        <EmptyState title={trail.length ? 'No matching movies' : 'No trail yet'} detail={trail.length ? 'Try another title.' : 'Events show up here after the next 15-minute pass.'} t={t} />
+      ) : (
+        <TableContainer sx={{ borderTop: `1px solid ${t.line}` }}>
+          <Table size="small" aria-label="Movie trail">
+            <TableHead>
+              <TableRow>
+                {['When', 'What happened', 'Detail'].map((label) => (
+                  <TableCell key={label} sx={headSx(t)}>{label}</TableCell>
+                ))}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {groups.map((group) => (
+                <Fragment key={group.key}>
+                  <TableRow sx={{ '& td': { borderColor: t.line, bgcolor: t.surface } }}>
+                    <TableCell colSpan={3}><Typography sx={cellText(t, true)}>{group.title}</Typography></TableCell>
+                  </TableRow>
+                  {group.events.map((e, i) => {
+                    const label = trailEvent(e.event);
+                    return (
+                      <TableRow key={`${e.at}-${e.event}-${i}`} sx={{ '& td': { borderColor: t.line } }}>
+                        <TableCell sx={{ whiteSpace: 'nowrap', pl: 3 }}><Typography sx={cellText(t)}>{fmtDate(e.at, true)}</Typography></TableCell>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}><StatusChip label={label.label} tone={label.tone} t={t} isDark={isDark} /></TableCell>
+                        <TableCell sx={{ minWidth: 260 }}><Typography sx={{ color: t.inkSoft, fontSize: '0.68rem', wordBreak: 'break-word' }}>{e.detail || '—'}</Typography></TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </Fragment>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+    </Panel>
   );
 }
 

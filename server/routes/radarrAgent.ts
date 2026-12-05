@@ -9,6 +9,7 @@ import {
   type Downloads,
   type RadarrState,
   type SandboxInfo,
+  type TrailEvent,
   type Schedule,
 } from '../domain/radarr/agentRun.js'
 
@@ -20,6 +21,8 @@ const DEFAULT_INTERVAL_DAYS = 3
 const STATUS_STALE_MS = 60 * 60 * 1000
 // Movies the Sandbox processor moved out of Sandbox, newest first.
 const SANDBOX_MOVE_HISTORY = 50
+// The trail: the newest events across all movies.
+const SANDBOX_TRAIL_HISTORY = 1_000
 
 interface SandboxMove { radarrId: number | null; title: string; dest: string; at: number }
 
@@ -28,6 +31,7 @@ interface StoredState extends RadarrState {
   downloads: Downloads | null
   sandbox: SandboxInfo | null
   sandboxMoves: SandboxMove[]
+  sandboxTrail: TrailEvent[]
 }
 
 export function createRadarrAgentRouter(db: Database.Database) {
@@ -83,6 +87,17 @@ export function createRadarrAgentRouter(db: Database.Database) {
       seen.add(key)
       return true
     }).slice(0, SANDBOX_MOVE_HISTORY)
+    // Each pass sends only what happened since the last one; keep a running trail, newest first.
+    const trailSeen = new Set<string>()
+    const sandboxTrail = [...(sandbox?.trail ?? []), ...(previous?.sandboxTrail ?? [])]
+      .filter((e) => {
+        const key = `${e.at}|${e.radarrId ?? e.title}|${e.event}|${e.detail}`
+        if (trailSeen.has(key)) return false
+        trailSeen.add(key)
+        return true
+      })
+      .sort((a, b) => b.at - a.at)
+      .slice(0, SANDBOX_TRAIL_HISTORY)
     const state: StoredState = {
       ...radarr,
       importLists: radarr.importLists.map((list) => ({
@@ -91,8 +106,9 @@ export function createRadarrAgentRouter(db: Database.Database) {
       })),
       schedule,
       downloads: downloads ?? previous?.downloads ?? null,
-      sandbox: sandbox ?? previous?.sandbox ?? null,
+      sandbox: sandbox ? { ...sandbox, trail: [] } : previous?.sandbox ?? null,
       sandboxMoves,
+      sandboxTrail,
     }
     upsertState.run(runId, radarr.observedAt, now, JSON.stringify(state))
   }

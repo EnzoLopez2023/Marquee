@@ -47,6 +47,12 @@ const run = (overrides: Record<string, unknown> = {}) => ({
       { radarr_id: 19134, title: 'Phantom of the Opera (1943)', dest: 'trash', step: 'sent to TMM', note: '' },
       { radarr_id: 19200, title: 'Odd One (2026)', dest: 'C:\\evil', step: 'hacked', note: "Error: 'Z:\\Sandbox\\Odd One (2026)' already exists in trash" },
     ],
+    trail: [
+      { at: '2026-12-05T09:04:37Z', radarr_id: 16754, title: 'Dominique (2024)', event: 'imported', detail: 'straight to its folder, not through Sandbox: Movies\\__Tier Trash\\Dominique (2024)' },
+      { at: '2026-12-05T13:08:00Z', radarr_id: 16754, title: 'Dominique (2024)', event: 'verified', detail: 'in Radarr at Z:\\Movies\\__Tier Trash\\Dominique (2024), file on disk' },
+      { at: '2026-12-05T13:08:00Z', radarr_id: 16754, title: 'Dominique (2024)', event: 'deleted everything' },
+      { at: 'not a date', radarr_id: 16754, title: 'Dominique (2024)', event: 'grabbed' },
+    ],
   },
   api_key: 'should-never-be-stored',
   ...overrides,
@@ -74,6 +80,13 @@ describe('Radarr agent run normalization', () => {
     expect(normalized.sandbox?.items[1]).toMatchObject({ dest: '', step: 'error' })
     expect(normalized.sandbox?.items[1]?.note).toBe("Error: '…' already exists in trash")
     expect(JSON.stringify(normalized.sandbox)).not.toContain('Sandbox\\')
+  })
+
+  it('keeps known trail events with short paths, drops full paths and unknown events', () => {
+    const trail = normalizeAgentRun(run()).sandbox?.trail ?? []
+    expect(trail.map((e) => e.event)).toEqual(['imported', 'verified'])
+    expect(trail[0]?.detail).toContain('Movies\\__Tier Trash\\Dominique (2024)')
+    expect(trail[1]?.detail).not.toContain('Z:')
   })
 
   it('keeps missing numbers empty instead of zero', () => {
@@ -159,6 +172,14 @@ describe('Radarr agent ingest', () => {
         const later = await (await fetch(`${url}/api/radarr-agent/overview`)).json() as any
         expect(later.state.sandbox.items).toHaveLength(0)
         expect(later.state.sandboxMoves).toHaveLength(1)
+        // The trail builds up across passes, newest first, without repeats, and isn't stored twice.
+        expect(later.state.sandboxTrail.map((e: any) => e.event)).toEqual(['verified', 'imported'])
+        expect(later.state.sandbox.trail).toEqual([])
+        const nextTrail = { at: Date.now(), radarr_id: 19134, title: 'Phantom of the Opera (1943)', event: 'removed from qBittorrent', detail: '' }
+        expect((await send({ ...status, observed_at: Date.now() + 3_000, sandbox: { items: [], trail: [nextTrail] } }, undefined, 'status')).status).toBe(200)
+        expect((await send({ ...status, observed_at: Date.now() + 4_000, sandbox: { items: [], trail: [nextTrail] } }, undefined, 'status')).status).toBe(200)
+        const last = await (await fetch(`${url}/api/radarr-agent/overview`)).json() as any
+        expect(last.state.sandboxTrail.map((e: any) => e.event)).toEqual(['removed from qBittorrent', 'verified', 'imported'])
       })
     } finally {
       handle.cleanup()

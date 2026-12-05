@@ -8,12 +8,17 @@ const MAX_TRACKED = 2_000
 const MAX_LISTS = 100
 const MAX_TORRENTS = 1_000
 const MAX_SANDBOX = 500
+const MAX_TRAIL = 500
 const DESTINATIONS = new Set(['tier1', 'tier2', 'favorites'])
 // Sandbox processor: the dest-... tags it understands and the steps a movie moves through.
 const SANDBOX_DESTINATIONS = new Set([
   'tier1', 'tier2', 'tier3', 'trash', 'favorites', 'kids', 'christmas', 'halloween', 'mcu', 'starwars',
 ])
 const SANDBOX_STEPS = new Set(['waiting', 'sent to TMM', 'relinked', 'ready', 'needs tag', 'moved', 'error'])
+// Trail: everything that happened to a movie, from Radarr's grab through to the check after its move.
+const TRAIL_EVENTS = new Set([
+  'grabbed', 'imported', 'download failed', 'removed from qBittorrent', ...SANDBOX_STEPS, 'verified', 'verify failed',
+])
 const DECISIONS = new Set(['add', 'ADDED', 'FAILED', 'below threshold', 'deferred', 'skip'])
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 // Folder names only: anything with a slash, backslash or drive letter is dropped.
@@ -147,9 +152,19 @@ export interface SandboxItem {
   note: string
 }
 
+/** One thing that happened to one movie (Radarr grab/import, qBittorrent cleanup, Sandbox step, check). */
+export interface TrailEvent {
+  at: number
+  radarrId: number | null
+  title: string
+  event: string
+  detail: string
+}
+
 export interface SandboxInfo {
   observedAt: number
   items: SandboxItem[]
+  trail: TrailEvent[]
 }
 
 export interface RadarrState {
@@ -298,6 +313,11 @@ function normalizeSandbox(sandbox: any, fallbackObservedAt: number): SandboxInfo
       step: SANDBOX_STEPS.has(i?.step) ? i.step : 'error',
       note: note(i?.note),
     })),
+    trail: list(sandbox.trail, MAX_TRAIL).flatMap((e: any): TrailEvent[] => {
+      const at = instant(e?.at)
+      if (at == null || !TRAIL_EVENTS.has(e?.event)) return []
+      return [{ at, radarrId: int(e?.radarr_id), title: text(e?.title), event: e.event, detail: note(e?.detail) }]
+    }),
   }
 }
 
